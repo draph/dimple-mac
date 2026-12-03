@@ -1,0 +1,91 @@
+name: Update Homebrew Cask
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    if: >-
+      ${{ (github.event_name == 'release' && !github.event.release.prerelease) ||
+          (github.event_name == 'workflow_dispatch' &&
+           github.ref_name == github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: update-homebrew-cask
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Update the Cask from the latest stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Resolve the latest release at run time so older events synchronize the current release.
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag in vX.Y.Z format." >&2
+            exit 1
+          fi
+          version=${tag#v}
+
+          dmg="$RUNNER_TEMP/dimple.dmg"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern "Dimple_${version}_universal.dmg" --output "$dmg"
+          checksum=$(shasum -a 256 "$dmg")
+          sha256=${checksum%% *}
+
+          cask=Casks/dimple.rb
+          update_cask() {
+            ruby - "$cask" "$version" "$sha256" <<'RUBY'
+          path, version, sha256 = ARGV
+          contents = File.read(path)
+          version_line = /^  version "(\d+\.\d+\.\d+)"$/
+          sha256_line = /^  sha256 "[0-9a-f]{64}"$/
+          abort "Expected one version stanza in #{path}" unless contents.scan(version_line).size == 1
+          abort "Expected one sha256 stanza in #{path}" unless contents.scan(sha256_line).size == 1
+
+          current_version = contents.match(version_line)[1]
+          if Gem::Version.new(version) < Gem::Version.new(current_version)
+            abort "Latest release v#{version} is older than the Cask version #{current_version}."
+          end
+          contents.sub!(version_line, %(  version "#{version}"))
+          contents.sub!(sha256_line, %(  sha256 "#{sha256}"))
+          File.write(path, contents)
+          RUBY
+            ruby -c "$cask"
+          }
+
+          for attempt in 1 2; do
+            update_cask
+            if git diff --quiet -- "$cask"; then
+              exit 0
+            fi
+
+            git add -- "$cask"
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore: update homebrew cask to $tag [skip ci]" -- "$cask"
+            if push_status=$(LC_ALL=C git push --porcelain origin "HEAD:refs/heads/$DEFAULT_BRANCH"); then
+              printf '%s\n' "$push_status"
+              exit 0
+            fi
+
+            printf '%s\n' "$push_status"
+            if [[ "$attempt" == 2 ]] ||
+              ! grep -Eq $'^!\t[^\t]+\t\\[rejected\\] \\((fetch first|non-fast-forward)\\)$' <<< "$push_status"; then
+              exit 1
+            fi
+
+            git fetch --no-tags --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+            git switch --detach FETCH_HEAD
+          done

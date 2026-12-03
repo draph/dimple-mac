@@ -19,9 +19,26 @@ Dimple 使用 Tauri v2、Rust、React、TypeScript、Vite 和 Tailwind。
 
 Dimple 以面向 Apple Silicon 和 Intel Mac 的 Universal DMG 分发，需要 macOS 13.3 或更高版本。项目已在 macOS 26.6.2 Apple Silicon 上验证，并在 Intel Mac 上验证了 Universal 构建；其他 macOS 版本和硬件组合仍未测试。
 
-从 [GitHub Releases](https://github.com/draph/dimple-mac/releases) 下载 DMG，打开后将 **Dimple** 拖入**应用程序**。无需安装 Python、ImageMagick 或开发工具。
+### Homebrew
 
-应用采用 ad-hoc 签名，未公证。首次启动可能被 macOS 阻止：打开**系统设置 → 隐私与安全性**，找到 Dimple 的提示并选择**仍要打开**；较旧 macOS 可在 Finder 中按住 Control 点击 **Dimple**，再选择**打开**。不要关闭 Gatekeeper。可对照 Release 页面公布的 SHA-256 核对下载文件。
+如果之前手动安装过 Dimple，请先退出应用，再将**应用程序**中的 `Dimple.app` 移至废纸篓，然后通过 Homebrew 安装。
+
+```sh
+brew tap draph/dimple-mac https://github.com/draph/dimple-mac
+brew trust draph/dimple-mac
+brew install --cask dimple
+```
+
+运行 `brew upgrade --cask dimple` 安装更新版本。
+
+### 手动安装
+
+从 [GitHub Releases](https://github.com/draph/dimple-mac/releases) 下载 DMG，打开后将 **Dimple** 拖入**应用程序**。无需安装 Python、ImageMagick 或开发工具。
+可对照 Release 页面公布的 SHA-256 核对下载文件。
+
+### 首次启动
+
+应用采用 ad-hoc 签名，未公证。如果首次启动被 macOS 阻止，请打开**系统设置 → 隐私与安全性**，找到 Dimple 的提示并选择**仍要打开**。较旧 macOS 可在 Finder 中按住 Control 点击 **Dimple**，再选择**打开**。不要关闭 Gatekeeper。
 
 ## 授权
 
@@ -86,9 +103,11 @@ npm run build:universal
 
 产物为 `src-tauri/target/universal-apple-darwin/release/bundle/` 下的 `macos/Dimple.app` 和 `dmg/Dimple_<version>_universal.dmg`。构建采用 ad-hoc 签名，不是 Developer ID 签名或公证：`codesign -dv` 显示 `Signature=adhoc`，`lipo -archs` 显示 `x86_64 arm64`。请从 Finder 或 `open path/to/Dimple.app` 启动，而不是直接运行 `Contents/MacOS` 内的可执行文件。应用标识为 `com.draph.dimple`。
 
+发布正式版本时，为包含 Homebrew 工作流的提交打 `vX.Y.Z` 标签，并在发布前上传 `Dimple_X.Y.Z_universal.dmg`。补发旧版本时，取消勾选 **Set as the latest release**。若错过 Cask 更新，可在 GitHub Actions 中从默认分支运行 **Update Homebrew Cask**。
+
 ## 卸载
 
-如需系统默认图标，请先在应用中使用**清除文件夹图标**。从菜单栏退出 Dimple，再将其从**应用程序**移至废纸篓。删除应用不会影响已应用的图标，也不会恢复被覆盖的自定义图标。可选删除 `~/Library/Application Support/com.draph.dimple/shortcut.json` 和 `language.json`。
+如需系统默认图标，请先在应用中使用**清除文件夹图标**。从菜单栏退出 Dimple。通过 Homebrew 安装的用户可运行 `brew uninstall --cask dimple`。手动安装的用户可将 `Dimple.app` 移至废纸篓。删除应用不会影响已应用的图标，也不会恢复被覆盖的自定义图标。可选删除 `~/Library/Application Support/com.draph.dimple/shortcut.json` 和 `language.json`。
 
 ## 许可与上游
 

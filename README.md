@@ -19,9 +19,26 @@ Dimple is built with Tauri v2, Rust, React, TypeScript, Vite, and Tailwind.
 
 Dimple is a Universal DMG for Apple Silicon and Intel Macs and requires macOS 13.3 or later. The project has tested macOS 26.6.2 on Apple Silicon and has verified the Universal build on an Intel Mac; other macOS versions and hardware combinations remain untested.
 
-Download the DMG from [GitHub Releases](https://github.com/draph/dimple-mac/releases), open it, and drag **Dimple** to **Applications**. No Python, ImageMagick, or development tools are required.
+### Homebrew
 
-The app is ad-hoc signed and not notarized. On first launch, open **System Settings → Privacy & Security**, find the Dimple notice, and choose **Open Anyway**; on older macOS versions, Control-click **Dimple** in Finder and choose **Open**. Do not disable Gatekeeper. Verify the download against the SHA-256 published on the release page.
+If you installed Dimple manually, quit it and move `Dimple.app` from **Applications** to the Trash before installing with Homebrew.
+
+```sh
+brew tap draph/dimple-mac https://github.com/draph/dimple-mac
+brew trust draph/dimple-mac
+brew install --cask dimple
+```
+
+Run `brew upgrade --cask dimple` to install a newer release.
+
+### Manual installation
+
+Download the DMG from [GitHub Releases](https://github.com/draph/dimple-mac/releases), open it, and drag **Dimple** to **Applications**. No Python, ImageMagick, or development tools are required.
+Verify the download against the SHA-256 published on the release page.
+
+### First launch
+
+The app is ad-hoc signed and not notarized. If macOS blocks Dimple on first launch, open **System Settings → Privacy & Security**, find the Dimple notice, and choose **Open Anyway**. On older macOS versions, Control-click **Dimple** in Finder and choose **Open**. Do not disable Gatekeeper.
 
 ## Permissions
 
@@ -86,9 +103,11 @@ npm run build:universal
 
 Outputs are `macos/Dimple.app` and `dmg/Dimple_<version>_universal.dmg` under `src-tauri/target/universal-apple-darwin/release/bundle/`. The build is ad-hoc signed, not Developer ID signed or notarized: `codesign -dv` reports `Signature=adhoc` and `lipo -archs` reports `x86_64 arm64`. Launch the app from Finder or `open path/to/Dimple.app` rather than running the binary inside `Contents/MacOS`. The bundle identifier is `com.draph.dimple`.
 
+For a stable release, tag a commit containing the Homebrew workflow as `vX.Y.Z` and upload `Dimple_X.Y.Z_universal.dmg` before publishing. When publishing an older version, clear **Set as the latest release**. If the Cask update was missed, run **Update Homebrew Cask** from the default branch in GitHub Actions.
+
 ## Uninstall
 
-Remove folder icons in the app first if you want the system defaults back. Quit Dimple from the menu bar, then move it to the Trash. Removing the app does not affect icons already applied or restore overwritten custom icons. Optionally delete `~/Library/Application Support/com.draph.dimple/shortcut.json` and `language.json`.
+Remove folder icons in the app first if you want the system defaults back. Quit Dimple from the menu bar. For a Homebrew installation, run `brew uninstall --cask dimple`. For a manual installation, move `Dimple.app` to the Trash. Removing the app does not affect icons already applied or restore overwritten custom icons. Optionally delete `~/Library/Application Support/com.draph.dimple/shortcut.json` and `language.json`.
 
 ## License and upstream
 
