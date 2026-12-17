@@ -221,11 +221,33 @@ pub struct Summary {
     confirmation_token: Option<String>,
     commit_available: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Checking,
+    Running,
+    Uncertain,
+    Completed,
+}
+impl Phase {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Checking | Self::Running)
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemStatus {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    Unknown,
+}
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemResult {
     pub target_id: String,
-    pub status: String,
+    pub status: ItemStatus,
     pub error: Option<AppError>,
 }
 #[derive(Clone, Serialize)]
@@ -233,7 +255,7 @@ pub struct ItemResult {
 pub struct Progress {
     pub operation_id: String,
     pub sequence: u64,
-    pub phase: String,
+    pub phase: Phase,
     pub items: Vec<ItemResult>,
     pub slow: bool,
     pub stopped: bool,
@@ -243,13 +265,13 @@ impl Progress {
         Self {
             operation_id: p.id.clone(),
             sequence: 0,
-            phase: "checking".into(),
+            phase: Phase::Checking,
             items: p
                 .targets
                 .iter()
                 .map(|t| ItemResult {
                     target_id: t.id.clone(),
-                    status: "pending".into(),
+                    status: ItemStatus::Pending,
                     error: None,
                 })
                 .collect(),
@@ -259,7 +281,7 @@ impl Progress {
     }
     pub fn busy(&self) -> bool {
         // An uncertain result may still have written and keeps edits blocked until restart.
-        self.phase != "completed"
+        self.phase != Phase::Completed
     }
 }
 impl Prepared {

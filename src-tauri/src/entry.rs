@@ -1,9 +1,18 @@
-use crate::{localization::AppError, operation, targets};
+use crate::{
+    localization::AppError,
+    operation::{self, ItemStatus, Phase},
+    targets,
+};
 use std::{
     path::PathBuf,
     sync::{Mutex, MutexGuard},
 };
 use tauri::{Emitter, Manager};
+
+pub mod flow;
+#[cfg(test)]
+use flow::*;
+pub use flow::{OperationState, session};
 
 #[derive(Clone, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,6 +85,10 @@ impl Default for Badge {
 impl Snapshot {
     fn operation_locked(&self) -> bool {
         self.prepared.is_some() || self.operation.as_ref().is_some_and(|p| p.busy())
+    }
+    /// Blocks every new action: a locked operation or any in-flight candidate work.
+    fn busy(&self) -> bool {
+        self.operation_locked() || candidate_pending(self)
     }
 }
 fn serialize_reading<S>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error>
@@ -165,9 +178,9 @@ fn candidate_pending(s: &Snapshot) -> bool {
 }
 fn all_succeeded(s: &Snapshot) -> bool {
     s.operation.as_ref().is_some_and(|p| {
-        p.phase == "completed"
+        p.phase == Phase::Completed
             && !p.items.is_empty()
-            && p.items.iter().all(|i| i.status == "succeeded")
+            && p.items.iter().all(|i| i.status == ItemStatus::Succeeded)
     })
 }
 fn edited(s: &mut Snapshot) {
@@ -199,8 +212,7 @@ fn release_success(s: &mut Snapshot, token: &(String, u64)) -> bool {
     true
 }
 fn reset_released_defaults(s: &mut Snapshot, hidden: bool) -> bool {
-    if !hidden || !s.released || !s.items.is_empty() || s.operation_locked() || candidate_pending(s)
-    {
+    if !hidden || !s.released || !s.items.is_empty() || s.busy() {
         return false;
     }
     s.badge = Badge::default();
@@ -653,13 +665,7 @@ fn remove_targets(s: &mut Snapshot, expected_revision: u64, index: Option<usize>
         s.error = Some("changed".into());
         return;
     }
-    if s.operation_locked()
-        || s.choosing
-        || s.checking
-        || s.importing
-        || s.active_read.is_some()
-        || s.preparing
-    {
+    if s.busy() {
         s.error = Some("busy".into());
         return;
     }
@@ -715,7 +721,7 @@ pub fn choose_badge<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     {
         let inbox = app.state::<Inbox>();
         let mut s = inbox.0.lock().unwrap();
-        if s.operation_locked() || candidate_pending(&s) {
+        if s.busy() {
             return;
         }
         s.choosing = true;
@@ -1017,14 +1023,9 @@ fn read_is_current<R: tauri::Runtime>(app: &tauri::AppHandle<R>, generation: u64
     s.active_read == Some(generation)
 }
 fn clear_automatic(s: &mut Snapshot, expected_request: u64) {
-    if s.operation_locked()
+    if s.busy()
         || s.operation.is_some()
         || s.request != expected_request
-        || s.preparing
-        || s.choosing
-        || s.checking
-        || s.importing
-        || s.active_read.is_some()
         || !(s.items.is_empty() || s.source == "finder-auto")
     {
         return;
@@ -1148,281 +1149,12 @@ fn finder_output(
     Ok(bytes)
 }
 
-fn begin_prepare(
-    s: &mut Snapshot,
-    input: &operation::Request,
-) -> Result<Vec<targets::Target>, AppError> {
-    if s.operation_locked()
-        || s.preparing
-        || s.choosing
-        || s.checking
-        || s.importing
-        || s.active_read.is_some()
-    {
-        return Err(AppError::reason("busy", "busy"));
-    }
-    if s.operation.is_some() {
-        return Err(crate::icon::error("edit"));
-    }
-    if s.revision != input.revision {
-        return Err(AppError::reason("target_changed", "changed"));
-    }
-    if let operation::Action::Apply {
-        badge_id, params, ..
-    } = &input.action
-        && (s.badge_error.is_some()
-            || *badge_id != s.badge.id
-            || *params != s.params
-            || !s.badge.effects.contains(&params.effect))
-    {
-        return Err(AppError::reason("invalid_input", "asset"));
-    }
-    let selected = operation::resolve(
-        &input.target_ids,
-        &s.items
-            .iter()
-            .filter_map(|i| {
-                i.identity.clone().map(|identity| targets::Target {
-                    id: i.id.clone(),
-                    path: i.path.clone(),
-                    actual_path: i.actual_path.clone(),
-                    linked: i.linked,
-                    identity,
-                    aliases: i.aliases.clone(),
-                })
-            })
-            .collect::<Vec<_>>(),
-    )?;
-    s.preparing = true;
-    s.request += 1;
-    Ok(selected)
-}
-fn finish_prepare(
-    s: &mut Snapshot,
-    token: u64,
-    result: Result<operation::Prepared, AppError>,
-) -> Result<operation::Summary, AppError> {
-    if s.request != token {
-        return Err(AppError::reason("target_changed", "changed"));
-    }
-    s.preparing = false;
-    result.map(|prepared| {
-        let summary = prepared.summary();
-        s.prepared = Some(std::sync::Arc::new(prepared));
-        summary
-    })
-}
-#[tauri::command]
-pub async fn prepare_operation<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    request: String,
-) -> Result<operation::Summary, AppError> {
-    let input = operation::parse(&request)?;
-    drop(request);
-    let (selected, token) = {
-        let inbox = app.state::<Inbox>();
-        let mut s = inbox.0.lock().unwrap();
-        let selected = begin_prepare(&mut s, &input)?;
-        let token = s.request;
-        commit_update(&app, s);
-        (selected, token)
-    };
-    let result =
-        tauri::async_runtime::spawn_blocking(move || operation::Prepared::build(input, selected))
-            .await
-            .unwrap_or_else(|_| Err(AppError::reason("invalid_input", "check")));
-    let inbox = app.state::<Inbox>();
-    let mut s = inbox.0.lock().unwrap();
-    let result = finish_prepare(&mut s, token, result);
-    commit_update(&app, s);
-    result
-}
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecoveryMode {
-    RetryFailed,
-    ContinuePending,
-}
-fn recovery_available(s: &Snapshot, mode: RecoveryMode) -> bool {
-    !s.operation_locked()
-        && !candidate_pending(s)
-        && !s.quit_pending
-        && s.retained.is_some()
-        && s.operation.as_ref().is_some_and(|p| {
-            p.phase == "completed"
-                && !p.items.iter().any(|i| i.status == "unknown")
-                && p.items.iter().any(|i| {
-                    i.status
-                        == match mode {
-                            RecoveryMode::RetryFailed => "failed",
-                            RecoveryMode::ContinuePending => "pending",
-                        }
-                })
-        })
-}
-fn begin_recovery(
-    s: &mut Snapshot,
-    operation_id: &str,
-    expected_revision: u64,
-    mode: RecoveryMode,
-) -> Result<operation::Prepared, AppError> {
-    if s.revision != expected_revision
-        || s.operation
-            .as_ref()
-            .is_none_or(|p| p.operation_id != operation_id)
-    {
-        return Err(AppError::reason("target_changed", "operation"));
-    }
-    if !recovery_available(s, mode) {
-        return Err(crate::icon::error("busy"));
-    }
-    let previous = s.operation.as_ref().unwrap().clone();
-    let ids: Vec<_> = previous
-        .items
-        .iter()
-        .filter(|i| {
-            i.status
-                == match mode {
-                    RecoveryMode::RetryFailed => "failed",
-                    RecoveryMode::ContinuePending => "pending",
-                }
-        })
-        .map(|i| i.target_id.clone())
-        .collect();
-    let mut p = s.retained.as_ref().unwrap().as_ref().clone();
-    let selected: Vec<_> = p
-        .targets
-        .iter()
-        .cloned()
-        .zip(p.fingerprints.iter().cloned())
-        .filter(|(t, _)| ids.contains(&t.id))
-        .collect();
-    (p.targets, p.fingerprints) = selected.into_iter().unzip();
-    p.id = targets::next_id("operation");
-    p.previous = Some(previous);
-    p.confirmation_ids = Some(vec![]);
-    s.preparing = true;
-    s.request += 1;
-    Ok(p)
-}
-#[tauri::command]
-pub async fn prepare_recovery<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    operation_id: String,
-    expected_revision: u64,
-    mode: RecoveryMode,
-) -> Result<operation::Summary, AppError> {
-    let (p, token) = {
-        let inbox = app.state::<Inbox>();
-        let mut s = inbox.0.lock().unwrap();
-        let p = begin_recovery(&mut s, &operation_id, expected_revision, mode)?;
-        let token = s.request;
-        commit_update(&app, s);
-        (p, token)
-    };
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let mut current = p.refreshed()?;
-        current.confirmation_ids = Some(current.changed_consent(&p));
-        Ok(current)
-    })
-    .await
-    .unwrap_or_else(|_| Err(AppError::reason("invalid_input", "check")));
-    let inbox = app.state::<Inbox>();
-    let mut s = inbox.0.lock().unwrap();
-    let result = finish_prepare(&mut s, token, result);
-    commit_update(&app, s);
-    result
-}
-fn stop(s: &mut Snapshot, operation_id: &str) -> Result<(), AppError> {
-    let p = s
-        .operation
-        .as_mut()
-        .filter(|p| p.operation_id == operation_id)
-        .ok_or_else(|| AppError::reason("target_changed", "operation"))?;
-    if !matches!(p.phase.as_str(), "checking" | "running") {
-        return Err(crate::icon::error("busy"));
-    }
-    p.stopped = true;
-    p.sequence += 1;
-    Ok(())
-}
-#[tauri::command]
-pub fn stop_operation<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    operation_id: String,
-) -> Result<(), AppError> {
-    let inbox = app.state::<Inbox>();
-    let mut s = inbox.0.lock().unwrap();
-    stop(&mut s, &operation_id)?;
-    commit_update(&app, s);
-    Ok(())
-}
-#[tauri::command]
-pub fn cancel_prepared<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    operation_id: String,
-) -> Result<(), AppError> {
-    let inbox = app.state::<Inbox>();
-    let mut s = inbox.0.lock().unwrap();
-    if s.preparing || s.operation.as_ref().is_some_and(|p| p.busy()) {
-        return Err(AppError::reason("busy", "busy"));
-    }
-    if s.prepared.as_ref().is_none_or(|p| p.id != operation_id) {
-        return Err(AppError::reason("target_changed", "operation"));
-    }
-    s.prepared = None;
-    if s.operation.is_none() {
-        s.retained = None;
-    }
-    commit_update(&app, s);
-    Ok(())
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OperationState {
-    revision: u64,
-    prepared: Option<operation::Summary>,
-    progress: Option<operation::Progress>,
-    can_stop: bool,
-    can_retry: bool,
-    can_continue: bool,
-}
-#[tauri::command]
-pub fn get_operation<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> OperationState {
-    let inbox = app.state::<Inbox>();
-    let s = inbox.0.lock().unwrap();
-    operation_state(&s)
-}
-fn operation_state(s: &Snapshot) -> OperationState {
-    OperationState {
-        revision: s.revision,
-        prepared: if s.operation.as_ref().is_some_and(|p| p.busy()) {
-            None
-        } else {
-            s.prepared.as_ref().map(|p| p.summary())
-        },
-        progress: s.operation.clone(),
-        can_stop: s.operation.as_ref().is_some_and(|p| {
-            matches!(p.phase.as_str(), "checking" | "running")
-                && !p.stopped
-                && p.items.iter().any(|i| i.status == "pending")
-        }),
-        can_retry: recovery_available(s, RecoveryMode::RetryFailed),
-        can_continue: recovery_available(s, RecoveryMode::ContinuePending),
-    }
-}
-pub fn session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> (Snapshot, OperationState) {
-    let inbox = app.state::<Inbox>();
-    let s = inbox.0.lock().unwrap();
-    (s.clone(), operation_state(&s))
-}
 fn accept_edit(
     s: &mut Snapshot,
     expected_edit_revision: u64,
     operation_id: Option<&str>,
 ) -> Result<(), AppError> {
-    if s.operation_locked() || candidate_pending(s) {
+    if s.busy() {
         return Err(AppError::reason("busy", "busy"));
     }
     if s.edit_revision != expected_edit_revision
@@ -1465,270 +1197,10 @@ pub fn set_render_params<R: tauri::Runtime>(
     commit_update(&app, s);
     Ok(())
 }
-fn claim_commit(
-    s: &mut Snapshot,
-    operation_id: &str,
-    token: Option<&str>,
-) -> Result<Option<std::sync::Arc<operation::Prepared>>, AppError> {
-    if let Some(progress) = &s.operation {
-        if progress.operation_id == operation_id {
-            return Ok(None);
-        }
-        if progress.busy() {
-            return Err(crate::icon::error("busy"));
-        }
-    }
-    let p = s
-        .prepared
-        .as_ref()
-        .filter(|p| p.id == operation_id)
-        .ok_or_else(|| crate::icon::error("operation"))?;
-    if p.needs_confirmation() && token != Some(p.token.as_str()) {
-        return Err(crate::icon::error("confirmation"));
-    }
-    let mut progress = p
-        .previous
-        .clone()
-        .unwrap_or_else(|| operation::Progress::new(p));
-    progress.operation_id = p.id.clone();
-    progress.phase = "checking".into();
-    progress.sequence += 1;
-    progress.slow = false;
-    progress.stopped = false;
-    for item in &mut progress.items {
-        if p.targets.iter().any(|t| t.id == item.target_id) {
-            item.status = "pending".into();
-            item.error = None;
-        }
-    }
-    if p.previous.is_none() {
-        s.retained = Some(p.clone());
-    } else {
-        let retained = std::sync::Arc::make_mut(s.retained.as_mut().unwrap());
-        for (target, fingerprint) in p.targets.iter().zip(&p.fingerprints) {
-            let index = retained
-                .targets
-                .iter()
-                .position(|t| t.id == target.id)
-                .unwrap();
-            if fingerprint.is_ok() {
-                retained.fingerprints[index] = fingerprint.clone();
-            }
-        }
-    }
-    s.operation = Some(progress);
-    Ok(Some(p.clone()))
-}
-#[tauri::command]
-pub fn commit_operation<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    operation_id: String,
-    confirmation_token: Option<String>,
-) -> Result<(), AppError> {
-    let p = {
-        let inbox = app.state::<Inbox>();
-        let mut s = inbox.0.lock().unwrap();
-        let p = claim_commit(&mut s, &operation_id, confirmation_token.as_deref())?;
-        commit_update(&app, s);
-        p
-    };
-    if let Some(p) = p {
-        tauri::async_runtime::spawn_blocking(move || execute_operation(app, p));
-    }
-    Ok(())
-}
-fn progress<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    f: impl FnOnce(&mut operation::Progress),
-) {
-    update(app, |s| {
-        if let Some(p) = s.operation.as_mut() {
-            f(p);
-            p.sequence += 1;
-        }
-    });
-}
-fn execute_operation<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    p: std::sync::Arc<operation::Prepared>,
-) {
-    execute_with_writer(app, p, crate::icon::write, WRITE_WAIT);
-}
-const WRITE_WAIT: [std::time::Duration; 2] = [
-    std::time::Duration::from_secs(10),
-    std::time::Duration::from_secs(20),
-];
-fn execute_with_writer<R: tauri::Runtime, F>(
-    app: tauri::AppHandle<R>,
-    p: std::sync::Arc<operation::Prepared>,
-    write: F,
-    waits: [std::time::Duration; 2],
-) where
-    F: Fn(&targets::Target, &crate::icon::Fingerprint, Option<&[u8]>) -> Result<(), AppError>
-        + Clone
-        + Send
-        + 'static,
-{
-    use std::sync::mpsc;
-    // No item starts before renewed consent for the affected subset is collected.
-    let current = match p.refreshed() {
-        Ok(current) => current,
-        Err(e) => {
-            update(&app, |s| {
-                s.prepared = None;
-                let v = s.operation.as_mut().unwrap();
-                v.phase = "completed".into();
-                v.sequence += 1;
-                for item in &mut v.items {
-                    if !v.stopped && p.targets.iter().any(|t| t.id == item.target_id) {
-                        item.status = "failed".into();
-                        item.error = Some(e.clone());
-                    }
-                }
-            });
-            finish_quit(&app);
-            return;
-        }
-    };
-    let changed = current.changed_consent(&p);
-    if !changed.is_empty() {
-        let inbox = app.state::<Inbox>();
-        let mut s = inbox.0.lock().unwrap();
-        if !s.quit_pending && !s.operation.as_ref().unwrap().stopped {
-            let mut current = current;
-            current.confirmation_ids = Some(changed);
-            s.operation = p.previous.clone();
-            s.prepared = Some(std::sync::Arc::new(current));
-            commit_update(&app, s);
-            finish_quit(&app);
-            return;
-        }
-    }
-    let p = std::sync::Arc::new(current);
-    for index in 0..p.targets.len() {
-        {
-            let inbox = app.state::<Inbox>();
-            let mut s = inbox.0.lock().unwrap();
-            let quit = s.quit_pending;
-            let v = s.operation.as_mut().unwrap();
-            if quit || v.stopped {
-                break;
-            }
-            let item_index = v
-                .items
-                .iter()
-                .position(|i| i.target_id == p.targets[index].id)
-                .unwrap();
-            if let Err(e) = &p.fingerprints[index] {
-                v.items[item_index].status = "failed".into();
-                v.items[item_index].error = Some(e.clone());
-                v.sequence += 1;
-                commit_update(&app, s);
-                continue;
-            }
-            v.phase = "running".into();
-            v.items[item_index].status = "running".into();
-            v.slow = false;
-            v.sequence += 1;
-            commit_update(&app, s);
-        }
-        let (tx, rx) = mpsc::channel();
-        let writing = p.clone();
-        let write = write.clone();
-        std::thread::spawn(move || {
-            let result = write(
-                &writing.targets[index],
-                writing.fingerprints[index].as_ref().unwrap(),
-                writing.icon.as_deref(),
-            );
-            let _ = tx.send(result);
-        });
-        let result = wait_for_write(rx, waits[0], waits[1], |unknown| {
-            progress(&app, |v| {
-                v.slow = true;
-                if unknown {
-                    let item = v
-                        .items
-                        .iter_mut()
-                        .find(|i| i.target_id == p.targets[index].id)
-                        .unwrap();
-                    item.status = "unknown".into();
-                    v.stopped = true;
-                }
-            });
-        });
-        // A missing result means the writer died and may still have written; fail closed.
-        let uncertain = result.as_ref().is_none_or(|r| {
-            r.as_ref()
-                .is_err_and(|e| e.params.get("reason").is_some_and(|r| r == "uncertain"))
-        });
-        progress(&app, |v| {
-            v.slow = false;
-            let item = v
-                .items
-                .iter_mut()
-                .find(|i| i.target_id == p.targets[index].id)
-                .unwrap();
-            if uncertain {
-                v.phase = "uncertain".into();
-                item.status = "unknown".into();
-                item.error = Some(crate::icon::error("uncertain"));
-                v.stopped = true;
-            } else {
-                match result.unwrap() {
-                    Ok(()) => item.status = "succeeded".into(),
-                    Err(e) => {
-                        item.status = "failed".into();
-                        item.error = Some(e);
-                    }
-                }
-            }
-        });
-        // A returned uncertain result keeps writes blocked, but no longer delays normal exit.
-        if uncertain {
-            finish_quit(&app);
-            return;
-        }
-    }
-    update(&app, |s| {
-        s.prepared = None;
-        let v = s.operation.as_mut().unwrap();
-        v.phase = "completed".into();
-        v.sequence += 1;
-    });
-    finish_quit(&app);
-}
-fn wait_for_write<T>(
-    rx: std::sync::mpsc::Receiver<T>,
-    slow: std::time::Duration,
-    uncertain: std::time::Duration,
-    mut feedback: impl FnMut(bool),
-) -> Option<T> {
-    use std::sync::mpsc::RecvTimeoutError;
-    match rx.recv_timeout(slow) {
-        Ok(r) => Some(r),
-        Err(RecvTimeoutError::Timeout) => {
-            feedback(false);
-            match rx.recv_timeout(uncertain) {
-                Ok(r) => Some(r),
-                Err(RecvTimeoutError::Timeout) => {
-                    feedback(true);
-                    // Never cancel a system write already in progress; wait for its definite result.
-                    rx.recv().ok()
-                }
-                Err(_) => None,
-            }
-        }
-        Err(_) => None,
-    }
-}
 pub fn request_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     let inbox = app.state::<Inbox>();
     let mut s = inbox.0.lock().unwrap();
-    if s.operation
-        .as_ref()
-        .is_some_and(|p| p.phase == "checking" || p.phase == "running")
-    {
+    if s.operation.as_ref().is_some_and(|p| p.phase.active()) {
         s.quit_pending = true;
         if let Some(p) = &mut s.operation {
             p.stopped = true;
@@ -1747,7 +1219,7 @@ fn finish_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 fn allows_hide(s: &Snapshot) -> bool {
-    !s.operation_locked() && !candidate_pending(s)
+    !s.busy()
 }
 pub fn hide_if_allowed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let inbox = app.state::<Inbox>();
@@ -1767,6 +1239,7 @@ pub fn can_hide<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::operation::{ItemStatus, Phase};
     #[test]
     fn settings_native_and_ipc_entries_recheck_operations_and_do_not_queue_opening() {
         let app = tauri::test::mock_builder()
@@ -1818,7 +1291,8 @@ mod tests {
                     }
                     _ => {
                         let mut progress = completed_operation();
-                        progress.phase = ["checking", "running", "uncertain"][case - 2].into();
+                        progress.phase =
+                            [Phase::Checking, Phase::Running, Phase::Uncertain][case - 2];
                         s.operation = Some(progress);
                     }
                 });
@@ -1979,7 +1453,7 @@ mod tests {
     fn completed_operation() -> crate::operation::Progress {
         let mut progress =
             crate::operation::Progress::new(&crate::operation::Prepared::new(None, vec![]));
-        progress.phase = "completed".into();
+        progress.phase = Phase::Completed;
         progress
     }
     fn successful_state() -> super::Snapshot {
@@ -1990,7 +1464,7 @@ mod tests {
             .iter()
             .map(|i| crate::operation::ItemResult {
                 target_id: i.id.clone(),
-                status: "succeeded".into(),
+                status: ItemStatus::Succeeded,
                 error: None,
             })
             .collect();
@@ -2018,12 +1492,17 @@ mod tests {
             }
             assert!(!super::allows_hide(&s));
         }
-        for status in ["failed", "pending", "unknown", "succeeded"] {
+        for status in [
+            ItemStatus::Failed,
+            ItemStatus::Pending,
+            ItemStatus::Unknown,
+            ItemStatus::Succeeded,
+        ] {
             let mut s = successful_state();
-            s.operation.as_mut().unwrap().items[0].status = status.into();
+            s.operation.as_mut().unwrap().items[0].status = status;
             assert!(super::allows_hide(&s));
-            for phase in ["checking", "running", "uncertain"] {
-                s.operation.as_mut().unwrap().phase = phase.into();
+            for phase in [Phase::Checking, Phase::Running, Phase::Uncertain] {
+                s.operation.as_mut().unwrap().phase = phase;
                 assert!(!super::allows_hide(&s));
             }
         }
@@ -2364,8 +1843,8 @@ mod tests {
                 1 => s.operation.as_mut().unwrap().operation_id = "different".into(),
                 2 => s.checking = true,
                 3 => s.choosing = true,
-                4 => s.operation.as_mut().unwrap().phase = "running".into(),
-                _ => s.operation.as_mut().unwrap().phase = "uncertain".into(),
+                4 => s.operation.as_mut().unwrap().phase = Phase::Running,
+                _ => s.operation.as_mut().unwrap().phase = Phase::Uncertain,
             }
             assert!(super::accept_edit(&mut s, token.1, Some(&token.0)).is_err());
             assert_eq!(s.items.len(), 3);
@@ -2442,7 +1921,7 @@ mod tests {
         assert!(s.operation.as_ref().unwrap().stopped);
         assert!(s.operation_locked());
         // A timed-out call is still running; a returned uncertain result is not in flight.
-        s.operation.as_mut().unwrap().phase = "uncertain".into();
+        s.operation.as_mut().unwrap().phase = Phase::Uncertain;
         assert!(s.operation_locked());
         drop(s);
         assert!(!super::request_quit(app.handle()));
@@ -3039,12 +2518,12 @@ mod tests {
                 let s = inbox.0.lock().unwrap();
                 let progress = s.operation.as_ref().unwrap();
                 assert_eq!(
-                    progress
-                        .items
-                        .iter()
-                        .map(|i| i.status.as_str())
-                        .collect::<Vec<_>>(),
-                    ["succeeded", "failed", "succeeded"]
+                    progress.items.iter().map(|i| i.status).collect::<Vec<_>>(),
+                    [
+                        ItemStatus::Succeeded,
+                        ItemStatus::Failed,
+                        ItemStatus::Succeeded
+                    ]
                 );
                 assert!(super::operation_state(&s).can_retry);
                 assert!(!super::operation_state(&s).can_continue);
@@ -3135,9 +2614,13 @@ mod tests {
                         .unwrap()
                         .items
                         .iter()
-                        .map(|i| i.status.as_str())
+                        .map(|i| i.status)
                         .collect::<Vec<_>>(),
-                    ["succeeded", "pending", "pending"]
+                    [
+                        ItemStatus::Succeeded,
+                        ItemStatus::Pending,
+                        ItemStatus::Pending
+                    ]
                 );
             }
             let renewed = recovery(&app, super::RecoveryMode::ContinuePending);
@@ -3215,10 +2698,10 @@ mod tests {
                 loop {
                     let mut s = inbox.0.lock().unwrap();
                     let v = s.operation.as_ref().unwrap();
-                    if v.items[0].status == "unknown" {
-                        assert_eq!(v.phase, "running");
+                    if v.items[0].status == ItemStatus::Unknown {
+                        assert_eq!(v.phase, Phase::Running);
                         assert!(v.slow && v.stopped);
-                        assert_eq!(v.items[1].status, "pending");
+                        assert_eq!(v.items[1].status, ItemStatus::Pending);
                         assert!(!super::operation_state(&s).can_retry);
                         assert!(!super::operation_state(&s).can_continue);
                         assert!(
@@ -3263,17 +2746,22 @@ mod tests {
                     assert_eq!(
                         v.phase,
                         if outcome < 2 {
-                            "completed"
+                            Phase::Completed
                         } else {
-                            "uncertain"
+                            Phase::Uncertain
                         }
                     );
                     assert_eq!(
                         v.items[0].status,
-                        ["succeeded", "failed", "unknown", "unknown"][outcome]
+                        [
+                            ItemStatus::Succeeded,
+                            ItemStatus::Failed,
+                            ItemStatus::Unknown,
+                            ItemStatus::Unknown,
+                        ][outcome]
                     );
-                    assert_eq!(v.items[1].status, "pending");
-                    assert_eq!(v.items[2].status, "pending");
+                    assert_eq!(v.items[1].status, ItemStatus::Pending);
+                    assert_eq!(v.items[2].status, ItemStatus::Pending);
                     assert_eq!(super::operation_state(&s).can_continue, outcome < 2);
                     assert_eq!(super::operation_state(&s).can_retry, outcome == 1);
                     assert_eq!(s.operation_locked(), outcome >= 2);
@@ -3330,10 +2818,10 @@ mod tests {
             super::stop(&mut s, &p.id).unwrap();
             s.prepared = None;
             let progress = s.operation.as_mut().unwrap();
-            progress.phase = "completed".into();
-            progress.items[0].status = "succeeded".into();
-            progress.items[1].status = "failed".into();
-            progress.items[2].status = "pending".into();
+            progress.phase = Phase::Completed;
+            progress.items[0].status = ItemStatus::Succeeded;
+            progress.items[1].status = ItemStatus::Failed;
+            progress.items[2].status = ItemStatus::Pending;
         }
         let mut renewed = recovery(&app, super::RecoveryMode::RetryFailed);
         let original = renewed.clone();
@@ -3374,12 +2862,12 @@ mod tests {
             serde_json::to_value(&s.operation).unwrap(),
             original_progress
         );
-        s.operation.as_mut().unwrap().items[2].status = "unknown".into();
+        s.operation.as_mut().unwrap().items[2].status = ItemStatus::Unknown;
         assert!(!super::recovery_available(
             &s,
             super::RecoveryMode::RetryFailed
         ));
-        s.operation.as_mut().unwrap().items[2].status = "pending".into();
+        s.operation.as_mut().unwrap().items[2].status = ItemStatus::Pending;
         super::edited(&mut s);
         assert!(s.retained.is_none());
         assert!(!super::recovery_available(
@@ -3415,8 +2903,12 @@ mod tests {
             let s = inbox.0.lock().unwrap();
             let items = &s.operation.as_ref().unwrap().items;
             assert_eq!(
-                items.iter().map(|i| i.status.as_str()).collect::<Vec<_>>(),
-                ["succeeded", "failed", "succeeded"]
+                items.iter().map(|i| i.status).collect::<Vec<_>>(),
+                [
+                    ItemStatus::Succeeded,
+                    ItemStatus::Failed,
+                    ItemStatus::Succeeded
+                ]
             );
             assert_eq!(
                 items[1].error.as_ref().unwrap().params["reason"],
@@ -3733,7 +3225,7 @@ mod tests {
                 }
                 7..=9 => {
                     let mut progress = completed_operation();
-                    progress.phase = ["checking", "running", "uncertain"][case - 7].into();
+                    progress.phase = [Phase::Checking, Phase::Running, Phase::Uncertain][case - 7];
                     s.operation = Some(progress);
                 }
                 _ => {}

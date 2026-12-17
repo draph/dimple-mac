@@ -205,12 +205,12 @@ pub fn run() {
             entry::finder_selection,
             entry::remove_target,
             entry::clear_targets,
-            entry::prepare_operation,
-            entry::prepare_recovery,
-            entry::stop_operation,
-            entry::cancel_prepared,
-            entry::get_operation,
-            entry::commit_operation
+            entry::flow::prepare_operation,
+            entry::flow::prepare_recovery,
+            entry::flow::stop_operation,
+            entry::flow::cancel_prepared,
+            entry::flow::get_operation,
+            entry::flow::commit_operation
         ])
         .build(tauri::generate_context!())
         .expect("Failed to start Dimple")

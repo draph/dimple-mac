@@ -18,6 +18,10 @@ const REFRESH_PAUSE: std::time::Duration = std::time::Duration::from_millis(100)
 pub fn error(reason: &str) -> AppError {
     AppError::reason("operation_error", reason)
 }
+/// A writer error whose outcome is unknown: the system may still have written.
+pub fn is_uncertain(e: &AppError) -> bool {
+    e.params.get("reason").is_some_and(|r| r == "uncertain")
+}
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fingerprint {
     pub custom: bool,
