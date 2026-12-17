@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acceptSession, sameContext, sameDraft, settingsBlocked } from "./session.ts";
-import type { Session } from "./i18n.ts";
+import type { Session } from "./contracts.ts";
 
 function session(revision = 1): Session {
   return {

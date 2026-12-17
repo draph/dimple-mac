@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { errorMessage, translate, type Session } from "./i18n";
+import { errorMessage, translate } from "./i18n";
 import { Preview, exportImages } from "./Preview";
 import "./App.css";
 import { icons, categories, searchIcons } from "./icons";
@@ -9,7 +9,8 @@ import { icons, categories, searchIcons } from "./icons";
 const thumbnails = import.meta.glob<string>("./assets/*.svg", { query: "?url", import: "default", eager: true });
 const badgeTabs = ["icon", "text", "image"] as const;
 
-import { acceptSession, sameContext, sameDraft, settingsBlocked } from "./session";
+import { sameDraft, settingsBlocked } from "./session";
+import { useSession } from "./useSession";
 import type { Effect, PreparedOperation, PrepareOperation, RenderParams } from "./contracts";
 import { TextBadge } from "./TextBadge";
 import { Adjustments } from "./Adjustments";
@@ -20,11 +21,19 @@ import { operationSucceeded, operationSummary } from "./operationSummary";
 import type { AppearanceController } from "./appearance";
 import { acceptLanguage, type LanguagePreference, type LanguageStatus } from "./language";
 export default function App({ appearance }: { appearance: AppearanceController }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const current = useRef<Session | null>(null);
-  const epoch = useRef(0);
+  const {
+    session,
+    loaded: sessionLoaded,
+    failure,
+    refresh: refreshSession,
+    capture: captureSession,
+    isCurrent: isCurrentSession,
+    clearFailure,
+    reportFailure,
+    failInContext,
+    runCommand: command,
+  } = useSession();
   const [language, setLanguage] = useState<LanguageStatus | null>(null);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [languageLoaded, setLanguageLoaded] = useState(false);
   const languageRef = useRef<LanguageStatus | null>(null);
   const applyLanguage = useCallback((value: LanguageStatus) => {
@@ -33,7 +42,6 @@ export default function App({ appearance }: { appearance: AppearanceController }
     languageRef.current = accepted;
     setLanguage(accepted);
   }, []);
-  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [localParams, setLocalParams] = useState<RenderParams | null>(null);
   const [paramsPending, setParamsPending] = useState(false);
   const paramsEpoch = useRef(0);
@@ -55,15 +63,6 @@ export default function App({ appearance }: { appearance: AppearanceController }
   const onTextPending = useCallback((pending: boolean) => { ++textEpoch.current; setTextQueued(pending); }, []);
   const submitGuard = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const refreshSession = useCallback(async (generation = epoch.current) => {
-    const value = await invoke<Session>("get_session");
-    if (generation !== epoch.current) return null;
-    const next = acceptSession(current.current, value);
-    if (!sameContext(current.current, next)) setFailure(null);
-    current.current = next;
-    setSession(current.current);
-    return current.current;
-  }, []);
   const locale = language?.locale ?? session?.locale ?? "en";
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
   const matchingIcons = searchIcons(query, category);
@@ -91,28 +90,12 @@ export default function App({ appearance }: { appearance: AppearanceController }
         const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
         url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
         setImported({ id: badgeId, url });
-      }).catch(error => { if (active) setFailure({ error }); });
+      }).catch(error => { if (active) reportFailure(error); });
     }
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
-  }, [badgeId, !!entry]);
+  }, [badgeId, !!entry, reportFailure]);
   const operation = session?.operation;
   const t = (key: string) => translate(locale, key);
-  useEffect(() => {
-    const generation = ++epoch.current;
-    const refresh = () => {
-      const before = current.current;
-      return refreshSession(generation).catch((error: unknown) => {
-        if (generation === epoch.current && current.current === before) setFailure({ error });
-      }).finally(() => {
-        if (generation === epoch.current) setSessionLoaded(true);
-      });
-    };
-    const listener = listen("entry-changed", refresh);
-    void listener.then(refresh).catch((error: unknown) => {
-      if (generation === epoch.current) { setFailure({ error }); setSessionLoaded(true); }
-    });
-    return () => { ++epoch.current; void listener.then(unlisten => unlisten()).catch(() => {}); };
-  }, [refreshSession]);
   useEffect(() => {
     let active = true;
     const listener = listen<LanguageStatus>("language-changed", event => {
@@ -124,17 +107,17 @@ export default function App({ appearance }: { appearance: AppearanceController }
         if (active) applyLanguage(value);
       });
     }).catch((error: unknown) => {
-      if (active) setFailure({ error });
+      if (active) reportFailure(error);
     }).finally(() => {
       if (active) setLanguageLoaded(true);
     });
     return () => { active = false; void listener.then(unlisten => unlisten()).catch(() => {}); };
-  }, [applyLanguage]);
+  }, [applyLanguage, reportFailure]);
   useEffect(() => {
     if (sessionLoaded && languageLoaded) {
-      void invoke("panel_ready").catch(error => setFailure({ error }));
+      void invoke("panel_ready").catch(reportFailure);
     }
-  }, [sessionLoaded, languageLoaded]);
+  }, [sessionLoaded, languageLoaded, reportFailure]);
   const selectLanguage = useCallback(async (preference: LanguagePreference) => {
     applyLanguage(await invoke<LanguageStatus>("set_language", { preference }));
   }, [applyLanguage]);
@@ -171,14 +154,6 @@ export default function App({ appearance }: { appearance: AppearanceController }
     restoreSettingsFocus.current = false;
     if (settingsFocusAllowed.current) settingsButton.current?.focus();
   }, [showSettings]);
-  const command = (name: string, args?: Record<string, unknown>) => {
-    const generation = epoch.current;
-    const before = current.current;
-    setFailure(null);
-    void invoke(name, args).then(() => refreshSession(generation)).catch(error => {
-      if (generation === epoch.current && sameContext(before, current.current)) setFailure({ error });
-    });
-  };
   const recoverBadge = () => {
     if (!entry || busy || textQueued || paramsPending) return;
     command("select_badge", { expectedEditRevision: entry.editRevision, operationId: progress?.operationId ?? null, badgeId });
@@ -189,8 +164,7 @@ export default function App({ appearance }: { appearance: AppearanceController }
     if (effectGuard.current || busy || paramsPending || !entry) return;
     effectGuard.current = true;
     setEffectPending(true);
-    const before = current.current;
-    const generation = epoch.current;
+    const { generation, session: before } = captureSession();
     onParamsChange({ ...entry.params, effect }, true);
     try {
       await invoke("set_render_params", { params: { ...entry.params, effect },
@@ -198,7 +172,7 @@ export default function App({ appearance }: { appearance: AppearanceController }
       await refreshSession(generation);
     } catch (error) {
       await refreshSession(generation).catch(() => null);
-      if (generation === epoch.current && sameContext(before, current.current)) setFailure({ error });
+      failInContext(generation, before, error);
     } finally {
       effectGuard.current = false;
       setEffectPending(false);
@@ -206,14 +180,14 @@ export default function App({ appearance }: { appearance: AppearanceController }
     }
   };
   const commit = async (p: PreparedOperation, generation: number) => {
-    if (generation !== epoch.current) return;
+    if (!isCurrentSession(generation)) return;
     await invoke("commit_operation", { operationId: p.operationId, confirmationToken: p.confirmationToken });
     await refreshSession(generation);
   };
   const start = async (restore: boolean) => {
     if (submitGuard.current || busy || textQueued || paramsPending || !entry?.items.length || progress || (!restore && !previewReady) || !session) return;
-    submitGuard.current = true; setSubmitting(true); setFailure(null);
-    const generation = epoch.current;
+    submitGuard.current = true; setSubmitting(true); clearFailure();
+    const { generation } = captureSession();
     const draft = session;
     const textVersion = textEpoch.current;
     const paramsVersion = paramsEpoch.current;
@@ -224,43 +198,41 @@ export default function App({ appearance }: { appearance: AppearanceController }
       const latest = await refreshSession(generation);
       if (paramsVersion !== paramsEpoch.current || textVersion !== textEpoch.current || !sameDraft(draft, latest, restore)) return;
       const p = await invoke<PreparedOperation>("prepare_operation", { request: JSON.stringify({ revision: latest!.entry.revision, targetIds, action }) });
-      if (generation !== epoch.current) return;
+      if (!isCurrentSession(generation)) return;
       if (p.confirmationToken) await refreshSession(generation);
       else await commit(p, generation);
     } catch (error) {
-      if (generation === epoch.current && sameContext(draft, current.current)) setFailure({ error });
+      failInContext(generation, draft, error);
       await refreshSession(generation).catch(() => {});
     } finally {
-      if (generation === epoch.current) { submitGuard.current = false; setSubmitting(false); }
+      if (isCurrentSession(generation)) { submitGuard.current = false; setSubmitting(false); }
     }
   };
   const recover = async (mode: "retry_failed" | "continue_pending") => {
     if (submitGuard.current || busy || textQueued || paramsPending || !progress || !session) return;
-    const generation = epoch.current;
-    const before = current.current;
-    submitGuard.current = true; setSubmitting(true); setFailure(null);
+    const { generation, session: before } = captureSession();
+    submitGuard.current = true; setSubmitting(true); clearFailure();
     try {
       const p = await invoke<PreparedOperation>("prepare_recovery", { operationId: progress.operationId, expectedRevision: session.entry.revision, mode });
-      if (generation !== epoch.current) return;
+      if (!isCurrentSession(generation)) return;
       if (p.confirmationToken) await refreshSession(generation);
       else await commit(p, generation);
     } catch (error) {
-      if (generation === epoch.current && sameContext(before, current.current)) setFailure({ error });
+      failInContext(generation, before, error);
       await refreshSession(generation).catch(() => {});
     } finally {
-      if (generation === epoch.current) { submitGuard.current = false; setSubmitting(false); }
+      if (isCurrentSession(generation)) { submitGuard.current = false; setSubmitting(false); }
     }
   };
   const confirm = async (cancel: boolean) => {
     if (!prepared || submitGuard.current) return;
-    const generation = epoch.current;
-    const before = current.current;
-    submitGuard.current = true; setSubmitting(true); setFailure(null);
+    const { generation, session: before } = captureSession();
+    submitGuard.current = true; setSubmitting(true); clearFailure();
     try {
       if (cancel) { await invoke("cancel_prepared", { operationId: prepared.operationId }); await refreshSession(generation); }
       else await commit(prepared, generation);
-    } catch (error) { if (generation === epoch.current && sameContext(before, current.current)) setFailure({ error }); }
-    finally { if (generation === epoch.current) { submitGuard.current = false; setSubmitting(false); } }
+    } catch (error) { failInContext(generation, before, error); }
+    finally { if (isCurrentSession(generation)) { submitGuard.current = false; setSubmitting(false); } }
   };
   const name = (path: string) => path.substring(path.lastIndexOf("/") + 1) || path;
   return (

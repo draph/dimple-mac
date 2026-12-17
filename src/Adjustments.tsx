@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { errorMessage, translate, type Locale, type Session } from "./i18n";
-import type { RenderParams } from "./contracts";
+import { errorMessage, translate, type Locale } from "./i18n";
+import type { RenderParams, Session } from "./contracts";
 import { defaultParams, themes, validParams } from "./renderParams";
 import { sameContext } from "./session";
 

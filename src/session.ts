@@ -1,4 +1,4 @@
-import type { Session } from "./i18n.ts";
+import type { Session } from "./contracts.ts";
 
 export function settingsBlocked(session: Session | null, submitting = false): boolean {
   return submitting || !session || session.entry.preparing || !!session.operation.prepared

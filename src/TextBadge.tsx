@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { errorMessage, translate, type Locale, type Session } from "./i18n";
+import { errorMessage, translate, type Locale } from "./i18n";
+import type { Session } from "./contracts";
 import { countText, draftText, syncedText } from "./textInput";
 
 export function TextBadge({ locale, session, disabled, refresh, onPending }: {

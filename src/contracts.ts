@@ -1,6 +1,6 @@
+import type { AppError, Locale } from "./i18n";
 export type Effect = "engraved" | "original";
 export type RenderParams = { effect: Effect; scale: number; offsetX: number; offsetY: number; theme: string };
-import type { AppError } from "./i18n";
 export type TargetSummary = { id: string; path: string; actualPath: string; linked: boolean; kind: string; error: AppError | null };
 export type Badge = { id: string; width: number; height: number; opaque: boolean; effects: Effect[]; text: string | null };
 export type Entry = { params: RenderParams; badge: Badge; badgeError: AppError | null; importing: boolean; text: string | null; textCount: number | null; textPending: boolean; revision: number; editRevision: number; source: string; items: TargetSummary[]; issues: TargetSummary[]; error: AppError | null; choosing: boolean; reading: boolean; checking: boolean; preparing: boolean };
@@ -9,3 +9,4 @@ export type PreparedOperation = { operationId: string; targetIds: string[]; link
 
 export type OperationProgress = { operationId: string; sequence: number; phase: "checking" | "running" | "uncertain" | "completed"; slow: boolean; stopped: boolean; items: { targetId: string; status: "pending" | "running" | "succeeded" | "failed" | "unknown"; error: AppError | null }[] };
 export type OperationState = { canStop: boolean; canRetry: boolean; canContinue: boolean; revision: number; prepared: PreparedOperation | null; progress: OperationProgress | null };
+export type Session = { version: string; locale: Locale; entry: Entry; operation: OperationState };
