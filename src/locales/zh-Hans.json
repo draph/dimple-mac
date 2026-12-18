@@ -69,6 +69,7 @@
   "badge.code": "代码括号",
   "preview.heading": "效果预览",
   "preview.description": "带有当前主题和刻印徽标的文件夹",
+  "preview.solidDescription": "带有当前主题色的纯色文件夹",
   "preview.emptyDescription": "尚未选择徽标的文件夹",
   "preview.loading": "正在加载预览…",
   "preview.failed": "预览不可用，请重新打开应用重试。",

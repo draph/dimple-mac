@@ -18,6 +18,9 @@ export function validParams(p: RenderParams): boolean {
     && [p.offsetX, p.offsetY].every(v => Number.isFinite(v) && v >= -100 && v <= 100)
     && (p.theme === "native" || /^#[\da-f]{6}$/i.test(p.theme));
 }
+export function allowsApply(badgeId: string, params: RenderParams): boolean {
+  return badgeId !== "" || params.theme !== "native";
+}
 export function hsl(color: string): [number, number, number] {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;

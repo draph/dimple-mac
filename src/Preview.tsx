@@ -110,9 +110,9 @@ function colored(image: HTMLImageElement, theme: string): CanvasImageSource {
   tint(pixels.data, theme); ctx.putImageData(pixels, 0, 0);
   return canvas;
 }
-export async function exportImages(badgeUrl: string, params: RenderParams, cover = false) {
+export async function exportImages(badgeUrl: string | null, params: RenderParams, cover = false) {
   if (!validParams(params)) throw new Error("E_PREVIEW_PARAMS");
-  const badge = await load(badgeUrl);
+  const badge = badgeUrl ? await load(badgeUrl) : null;
   const images = [];
   const canvas = document.createElement("canvas"), layer = document.createElement("canvas");
   for (const size of outputSizes) {
@@ -179,7 +179,7 @@ export function Preview({ locale, source, badgeId, params, cover = false, onRead
   }, [source, badgeId, params.theme, onReady]);
   useEffect(() => { schedule.current(); }, [key, cover]);
   return <div className="preview">
-    <canvas ref={canvas} hidden={status !== "ready"} role="img" aria-label={translate(locale, badgeId ? "preview.description" : "preview.emptyDescription")} />
+    <canvas ref={canvas} hidden={status !== "ready"} role="img" aria-label={translate(locale, badgeId ? "preview.description" : params.theme !== "native" ? "preview.solidDescription" : "preview.emptyDescription")} />
     {status !== "ready" && <p role={status === "failed" ? "alert" : "status"}>{translate(locale, `preview.${status}`)}</p>}
   </div>;
 }

@@ -9,7 +9,7 @@ Dimple is built with Tauri v2, Rust, React, TypeScript, Vite, and Tailwind.
 ## Features
 
 - Apply an icon to one folder or up to 100 folders per run; folder contents are never touched.
-- Choose a built-in badge, import a PNG, static SVG, or JPG/JPEG, or type 1–4 visible characters.
+- Choose a built-in badge, import a PNG, static SVG, or JPG/JPEG, type 1–4 visible characters, or tint the folder color without a badge.
 - Preview the result and optionally adjust scale, position, and folder color.
 - Open the panel from the menu bar, the global shortcut (**⌥F** by default), a Finder service, or by dragging folders in.
 - Clear the custom icon after confirmation to return to the system default; overwriting and clearing are irreversible.
@@ -47,7 +47,7 @@ Reading the Finder selection requests Finder automation permission on first use;
 ## Usage
 
 1. Select folders in Finder, then open the panel with the menu bar icon or **⌥F**. You can also drag folders in, use the folder picker, or invoke the Finder service.
-2. Choose a built-in badge, import an image, or type text; the preview updates in the target card.
+2. Choose a built-in badge, import an image, type text, or change only the folder color in **Adjustments**; the preview updates in the target card.
 3. Click **Apply**, and confirm if existing custom icons would be overwritten.
 
 Input above 100 folders, mixed folders and badges, or an entirely invalid selection is rejected with a message and the previous targets are kept. Partial batch results offer **Retry Failed**, **Continue Remaining**, and **Stop Remaining**. A write that times out is not cancelled; wait for its result.

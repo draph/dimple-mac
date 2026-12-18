@@ -1642,7 +1642,7 @@ mod tests {
             super::begin_prepare(&mut s, &request).unwrap_err().params["reason"],
             "asset"
         );
-        // The last line of defence: an apply payload without a badge id never validates.
+        // An apply payload without a badge id is rejected when the folder stays native blue.
         let empty = crate::operation::parse(
             &serde_json::json!({
                 "revision": 7,
@@ -1659,9 +1659,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
+            super::begin_prepare(&mut s, &empty).unwrap_err().params["reason"],
+            "asset"
+        );
+        assert_eq!(
             crate::operation::validate(&empty).unwrap_err().params["reason"],
             "asset"
         );
+
+        // Selecting a custom folder color without a badge allows solid-color apply.
+        s.items[0].id = "target-1".into();
+        s.items[0].identity = Some(crate::targets::Identity {
+            device: 1,
+            inode: 2,
+            birth: 3,
+            birth_nsec: 4,
+        });
+        s.params.theme = "#EF4444".into();
+        let solid = crate::operation::parse(
+            &serde_json::json!({
+                "revision": 7,
+                "targetIds": ["target-1"],
+                "action": {
+                    "type": "apply",
+                    "templateId": "big-sur-light-blue",
+                    "badgeId": "",
+                    "params": {"scale": 1, "offsetX": 0, "offsetY": 0, "theme": "#EF4444"},
+                    "images": []
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let selected = super::begin_prepare(&mut s, &solid).unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].id, "target-1");
     }
     #[test]
     fn showing_the_panel_does_not_acquire_the_inbox_lock() {

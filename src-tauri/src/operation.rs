@@ -117,6 +117,9 @@ pub fn resolve(ids: &[String], registered: &[Target]) -> Result<Vec<Target>, App
         })
         .collect()
 }
+pub fn allows_apply(badge_id: &str, params: &Params) -> bool {
+    !badge_id.is_empty() || params.theme != "native"
+}
 pub fn validate(input: &Request) -> Result<Vec<Vec<u8>>, AppError> {
     let Action::Apply {
         template_id,
@@ -127,7 +130,7 @@ pub fn validate(input: &Request) -> Result<Vec<Vec<u8>>, AppError> {
     else {
         return Ok(vec![]);
     };
-    if template_id != "big-sur-light-blue" || badge_id.is_empty() {
+    if template_id != "big-sur-light-blue" || !allows_apply(badge_id, params) {
         return Err(invalid("asset"));
     }
     params.validate()?;
@@ -574,6 +577,57 @@ mod tests {
             images[0].png = "invalid".into();
         }
         assert!(validate(&r).is_err());
+    }
+
+    #[test]
+    fn allows_solid_color_apply_without_badge_only_when_tinted() {
+        let images = SIZES
+            .into_iter()
+            .map(|size| {
+                let mut b = Vec::new();
+                {
+                    let mut e = png::Encoder::new(&mut b, size, size);
+                    e.set_color(png::ColorType::Rgba);
+                    e.set_depth(png::BitDepth::Eight);
+                    let mut w = e.write_header().unwrap();
+                    w.write_image_data(&vec![128; size as usize * size as usize * 4])
+                        .unwrap();
+                }
+                Image {
+                    size,
+                    png: STANDARD.encode(b),
+                }
+            })
+            .collect::<Vec<_>>();
+        let tinted = Request {
+            revision: 1,
+            target_ids: vec!["x".into()],
+            action: Action::Apply {
+                template_id: "big-sur-light-blue".into(),
+                badge_id: String::new(),
+                params: Params {
+                    effect: Effect::Engraved,
+                    scale: 1.,
+                    offset_x: 0.,
+                    offset_y: 0.,
+                    theme: "#EF4444".into(),
+                },
+                images: images.clone(),
+            },
+        };
+        assert_eq!(validate(&tinted).unwrap().len(), 7);
+
+        let native = Request {
+            revision: 1,
+            target_ids: vec!["x".into()],
+            action: Action::Apply {
+                template_id: "big-sur-light-blue".into(),
+                badge_id: String::new(),
+                params: Params::default(),
+                images,
+            },
+        };
+        assert_eq!(validate(&native).unwrap_err().params["reason"], "asset");
     }
 
     #[test]

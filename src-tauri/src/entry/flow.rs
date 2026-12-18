@@ -24,6 +24,7 @@ pub(super) fn begin_prepare(
         badge_id, params, ..
     } = &input.action
         && (s.badge_error.is_some()
+            || !operation::allows_apply(badge_id, params)
             || *badge_id != s.badge.id
             || *params != s.params
             || !s.badge.effects.contains(&params.effect))

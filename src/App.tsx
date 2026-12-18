@@ -16,7 +16,7 @@ import { TextBadge } from "./TextBadge";
 import { Adjustments } from "./Adjustments";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { FolderSelectionMenu } from "./FolderSelectionMenu";
-import { defaultParams } from "./renderParams";
+import { allowsApply, defaultParams } from "./renderParams";
 import { operationSucceeded, operationSummary } from "./operationSummary";
 import type { AppearanceController } from "./appearance";
 import { acceptLanguage, type LanguagePreference, type LanguageStatus } from "./language";
@@ -71,7 +71,8 @@ export default function App({ appearance }: { appearance: AppearanceController }
   const badgeSource = imported?.id === badgeId ? imported.url : null;
   const imageBadge = !!entry && !!badgeId && entry.badge.text == null && !icons.some(icon => icon.id === badgeId);
   const renderParams = localParams ?? entry?.params ?? defaultParams;
-  const previewReady = !paramsPending && readyBadgeId === JSON.stringify([badgeId, renderParams]) && !!badgeSource && !entry?.badgeError && !entry?.importing && !textQueued;
+  const badgeReady = badgeId ? !!badgeSource : allowsApply(badgeId, renderParams);
+  const previewReady = !paramsPending && readyBadgeId === JSON.stringify([badgeId, renderParams]) && badgeReady && !entry?.badgeError && !entry?.importing && !textQueued;
   const textBadgeError = entry?.badgeError?.code === "text_error" ? entry.badgeError : null;
   const imageBadgeError = entry?.badgeError && entry.badgeError.code !== "text_error" ? entry.badgeError : null;
   // An inactive Finder is expected guidance after a wake, not a failed action.
@@ -194,7 +195,7 @@ export default function App({ appearance }: { appearance: AppearanceController }
     const frozenParams = { ...renderParams };
     const targetIds = entry.items.map(item => item.id);
     try {
-      const action: PrepareOperation["action"] = restore ? { type: "restore" } : { type: "apply", templateId: "big-sur-light-blue", badgeId, params: frozenParams, images: await exportImages(badgeSource!, frozenParams, entry.badge.opaque) };
+      const action: PrepareOperation["action"] = restore ? { type: "restore" } : { type: "apply", templateId: "big-sur-light-blue", badgeId, params: frozenParams, images: await exportImages(badgeSource, frozenParams, entry.badge.opaque) };
       const latest = await refreshSession(generation);
       if (paramsVersion !== paramsEpoch.current || textVersion !== textEpoch.current || !sameDraft(draft, latest, restore)) return;
       const p = await invoke<PreparedOperation>("prepare_operation", { request: JSON.stringify({ revision: latest!.entry.revision, targetIds, action }) });

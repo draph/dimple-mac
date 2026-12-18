@@ -69,6 +69,7 @@
   "badge.code": "Code brackets",
   "preview.heading": "Preview",
   "preview.description": "Folder with the current theme and engraved badge",
+  "preview.solidDescription": "Folder tinted with the current theme color",
   "preview.emptyDescription": "Folder without a selected badge",
   "preview.loading": "Loading preview…",
   "preview.failed": "Preview unavailable. Reopen the app to retry.",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultParams, engravingOffset, hsl, outputSizes, rgb, themes, tint, validParams } from "./renderParams.ts";
+import { allowsApply, defaultParams, engravingOffset, hsl, outputSizes, rgb, themes, tint, validParams } from "./renderParams.ts";
 
 test("render parameters reject unsafe values and accept inclusive boundaries", () => {
   for (const scale of [.25, 1, 2]) for (const offsetX of [-100, 0, 100]) {
@@ -33,4 +33,11 @@ test("theme tint preserves alpha and HSL lightness, including achromatic inputs"
 test("engraving offsets are calibrated for every output size", () => {
   assert.deepEqual(outputSizes.map(engravingOffset), [.5, .5, .75, 1, 1.5, 2, 3]);
   assert.throws(() => engravingOffset(48), { message: "E_RENDER_SIZE" });
+});
+
+test("solid-color folders without a badge can apply only when tinted", () => {
+  assert.equal(allowsApply("", defaultParams), false);
+  assert.equal(allowsApply("", { ...defaultParams, theme: "#EF4444" }), true);
+  assert.equal(allowsApply("code", defaultParams), true);
+  assert.equal(allowsApply("code", { ...defaultParams, theme: "#EF4444" }), true);
 });
