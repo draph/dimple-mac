@@ -264,6 +264,11 @@ export default function App({ appearance }: { appearance: AppearanceController }
     } catch (error) { failInContext(generation, before, error); }
     finally { if (isCurrentSession(generation)) { submitGuard.current = false; setSubmitting(false); } }
   };
+  const effectOptions = (tab: "image" | "text") => (["engraved", "original"] as const).map(effect =>
+    <label key={effect}><input type="radio" name={`${tab}-badge-effect`} value={effect}
+      checked={renderParams.effect === effect} disabled={!entry?.badge.effects.includes(effect)}
+      aria-describedby={effect === "engraved" && entry?.badge.opaque ? "badge-opaque-hint" : undefined}
+      onChange={() => void changeEffect(effect)} />{t(`badge.effect.${effect}`)}</label>);
   const name = (path: string) => path.substring(path.lastIndexOf("/") + 1) || path;
   return (
     <main className="panel">
@@ -354,6 +359,11 @@ export default function App({ appearance }: { appearance: AppearanceController }
           <p role="alert" className="error">{errorMessage(locale, textBadgeError)}</p>
           {textErrorRecoverable && !!badgeId && <button disabled={busy || textQueued || paramsPending} onClick={recoverBadge}>{t("badge.recover")}</button>}
         </div>}
+        {entry?.badge.text != null && entry.badge.effects.includes("original") && !entry.badgeError &&
+          <fieldset className="badge-effects" disabled={busy || textQueued || paramsPending || entry.importing}>
+            <legend>{t("badge.effect")}</legend>
+            {effectOptions("text")}
+          </fieldset>}
         {entry?.badge.text != null && <p className="muted">{translate(locale, "text.active", { text: entry.badge.text })}</p>}
         </div>
         <div id="badge-panel-image" className="image-badge" role="tabpanel" aria-labelledby="badge-tab-image" hidden={badgeTab !== "image"}>
@@ -372,8 +382,7 @@ export default function App({ appearance }: { appearance: AppearanceController }
                 aria-describedby="badge-background-hint" onChange={() => void changeEffect("toggleBackground")} />{t("badge.removeSolidBackground")}</label>
               <p id="badge-background-hint" className="muted">{t("badge.removeSolidBackgroundHint")}</p>
             </>}
-            <label><input type="radio" name="badge-effect" value="engraved" checked={renderParams.effect === "engraved"} disabled={!entry?.badge.effects.includes("engraved")} aria-describedby={entry?.badge.opaque ? "badge-opaque-hint" : undefined} onChange={() => void changeEffect("engraved")} />{t("badge.effect.engraved")}</label>
-            <label><input type="radio" name="badge-effect" value="original" checked={renderParams.effect === "original"} disabled={!entry?.badge.effects.includes("original")} onChange={() => void changeEffect("original")} />{t("badge.effect.original")}</label>
+            {effectOptions("image")}
             <p className="muted">{t(renderParams.effect === "original" ? "badge.originalHint" : "badge.engravedHint")}</p>
           </fieldset>
           {entry?.badge.opaque && <p id="badge-opaque-hint" role="status" className="muted">{t("badge.opaque")}</p>}

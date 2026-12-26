@@ -1,7 +1,13 @@
 use crate::{assets::Mask, localization::AppError};
+use objc2_app_kit::{
+    NSFont, NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif,
+    NSFontWeightSemibold,
+};
 use objc2_core_foundation::{CFAttributedString, CFDictionary, CFRange, CFString};
-use objc2_core_graphics::{CGBitmapContextCreate, CGContext, CGImageAlphaInfo};
-use objc2_core_text::{CTFont, CTFontUIFontType, CTLine, CTRun, kCTFontAttributeName};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, kCGColorSpaceSRGB,
+};
+use objc2_core_text::{CTFont, CTLine, CTRun, kCTFontAttributeName};
 use objc2_foundation::NSString;
 use std::ptr::NonNull;
 
@@ -45,13 +51,58 @@ pub fn validate(text: &str) -> Result<usize, AppError> {
     Ok(count)
 }
 
-pub fn render(text: &str) -> Result<Mask, AppError> {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextStyle {
+    #[default]
+    System,
+    Bold,
+    Rounded,
+    Monospace,
+    Serif,
+}
+
+impl TextStyle {
+    fn font(self) -> objc2::rc::Retained<NSFont> {
+        const SIZE: f64 = 256.0;
+        let system = || NSFont::systemFontOfSize(SIZE);
+        match self {
+            Self::System => system(),
+            Self::Bold => NSFont::boldSystemFontOfSize(SIZE),
+            Self::Monospace => {
+                NSFont::monospacedSystemFontOfSize_weight(SIZE, unsafe { NSFontWeightSemibold })
+            }
+            Self::Rounded | Self::Serif => {
+                let (base, design) = if self == Self::Rounded {
+                    (NSFont::boldSystemFontOfSize(SIZE), unsafe {
+                        NSFontDescriptorSystemDesignRounded
+                    })
+                } else {
+                    (system(), unsafe { NSFontDescriptorSystemDesignSerif })
+                };
+                base.fontDescriptor()
+                    .fontDescriptorWithDesign(design)
+                    .and_then(|descriptor| NSFont::fontWithDescriptor_size(&descriptor, SIZE))
+                    .unwrap_or_else(system)
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct TextRendered {
+    pub mask: Mask,
+    pub has_color: bool,
+}
+
+pub fn render(text: &str, style: TextStyle) -> Result<TextRendered, AppError> {
     validate(text)?;
     // Core Text owns fallback and shaping; inspect the final runs, not a character-to-glyph ratio.
     unsafe {
-        let font = CTFont::new_ui_font_for_language(CTFontUIFontType::System, 256.0, None)
-            .ok_or_else(|| error("render"))?;
-        let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[&*font]);
+        let font = style.font();
+        // NSFont and CTFont are toll-free bridged on macOS.
+        let ct_font = &*std::ptr::from_ref(&*font).cast::<CTFont>();
+        let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[ct_font]);
         let string = CFString::from_str(text);
         let attributed = CFAttributedString::new(None, Some(&string), Some(attributes.as_opaque()))
             .ok_or_else(|| error("render"))?;
@@ -100,15 +151,17 @@ pub fn render(text: &str) -> Result<Mask, AppError> {
         let scale = 992.0 / width.max(height);
         let w = (width * scale).ceil() as usize + 32;
         let h = (height * scale).ceil() as usize + 32;
-        let mut alpha = vec![0u8; w * h];
+        let mut rgba = vec![0u8; w * h * 4];
+        let space =
+            CGColorSpace::with_name(Some(kCGColorSpaceSRGB)).ok_or_else(|| error("render"))?;
         let context = CGBitmapContextCreate(
-            alpha.as_mut_ptr().cast(),
+            rgba.as_mut_ptr().cast(),
             w,
             h,
             8,
-            w,
-            None,
-            CGImageAlphaInfo::Only.0,
+            w * 4,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedLast.0,
         )
         .ok_or_else(|| error("render"))?;
         CGContext::translate_ctm(
@@ -118,30 +171,55 @@ pub fn render(text: &str) -> Result<Mask, AppError> {
         );
         CGContext::scale_ctm(Some(&context), scale, scale);
         CGContext::set_text_position(Some(&context), 0.0, 0.0);
+        CGContext::set_rgb_fill_color(Some(&context), 0.0, 0.0, 0.0, 1.0);
         line.draw(&context);
         drop(context);
-        if alpha[..w]
-            .iter()
-            .chain(&alpha[(h - 1) * w..])
-            .any(|&a| a != 0)
-            || alpha
-                .chunks_exact(w)
-                .any(|row| row[0] != 0 || row[w - 1] != 0)
-        {
-            return Err(error("render"));
+        let mut has_color = false;
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let a = u16::from(pixel[3]);
+            if a == 0 {
+                continue;
+            }
+            if i < w || i >= (h - 1) * w || i % w == 0 || i % w == w - 1 {
+                return Err(error("render"));
+            }
+            if a < 255 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((u16::from(*channel) * 255 + a / 2) / a).min(255) as u8;
+                }
+            }
+            let [r, g, b, _] = *pixel;
+            // Grayscale emoji also carry shading that an alpha-only engraving loses.
+            let brightest = r.max(g).max(b);
+            has_color |= a > 16 && (brightest - r.min(g).min(b) > 12 || brightest > 32);
         }
-        crate::assets::normalize_rgba(
-            alpha.into_iter().flat_map(|a| [255, 255, 255, a]).collect(),
-            w as u32,
-            h as u32,
-        )
-        .map_err(|_| error("empty"))
+        let mask =
+            crate::assets::normalize_rgba(rgba, w as u32, h as u32).map_err(|_| error("empty"))?;
+        Ok(TextRendered { mask, has_color })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn renders_distinct_system_designs_and_detects_color_glyphs() {
+        let mut designs = std::collections::HashSet::new();
+        for style in [
+            TextStyle::System,
+            TextStyle::Bold,
+            TextStyle::Rounded,
+            TextStyle::Monospace,
+            TextStyle::Serif,
+        ] {
+            let plain = render("A中12", style).unwrap();
+            assert!(!plain.has_color);
+            assert!(designs.insert(plain.mask.png), "{style:?}");
+            for text in ["🚀", "🔥", "A🎨", "💬", "⚪"] {
+                assert!(render(text, style).unwrap().has_color, "{style:?} {text}");
+            }
+        }
+    }
     #[test]
     fn counts_composed_characters_and_validates_without_truncating() {
         for (text, expected) in [
@@ -172,7 +250,9 @@ mod tests {
     #[test]
     fn renders_system_fallback_and_rejects_missing_glyphs() {
         for text in ["中文", "ABCD", "1234", "A中12", "e\u{301}", "F", "g"] {
-            let mask = objc2::rc::autoreleasepool(|_| render(text)).unwrap();
+            let mask = objc2::rc::autoreleasepool(|_| render(text, TextStyle::System))
+                .unwrap()
+                .mask;
             assert!((1..=1024).contains(&mask.width));
             assert!((1..=1024).contains(&mask.height));
             assert!(!mask.opaque);
@@ -187,7 +267,7 @@ mod tests {
             assert!(mask.bounds[1] + mask.bounds[3] < mask.original_height);
         }
         assert_eq!(
-            render("\u{10ffff}")
+            render("\u{10ffff}", TextStyle::System)
                 .expect_err("missing glyph must fail")
                 .params["reason"],
             "missing"
@@ -196,7 +276,7 @@ mod tests {
     #[test]
     fn asymmetric_glyph_is_upright_in_the_encoded_mask() {
         use base64::Engine;
-        let mask = render("F").unwrap();
+        let mask = render("F", TextStyle::System).unwrap().mask;
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(mask.png)
             .unwrap();

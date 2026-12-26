@@ -46,6 +46,7 @@ pub struct Issue {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Checked {
+    pub has_color: bool,
     pub mask: Option<crate::assets::Mask>,
     pub items: Vec<Target>,
     pub issues: Vec<Issue>,
@@ -55,7 +56,10 @@ pub struct Checked {
 pub enum Request {
     Inspect(Vec<PathBuf>),
     Fingerprint(Vec<Target>),
-    Text(String),
+    Text {
+        text: String,
+        style: crate::text::TextStyle,
+    },
     BadgeBytes {
         format: crate::assets::BadgeFormat,
         #[serde(skip)]
@@ -169,10 +173,14 @@ fn execute(request: Request) -> Result<Checked, AppError> {
             mask: Some(crate::assets::load_bytes(format, &data)?),
             ..Default::default()
         }),
-        Request::Text(text) => Ok(Checked {
-            mask: Some(crate::text::render(&text)?),
-            ..Default::default()
-        }),
+        Request::Text { text, style } => {
+            let rendered = crate::text::render(&text, style)?;
+            Ok(Checked {
+                mask: Some(rendered.mask),
+                has_color: rendered.has_color,
+                ..Default::default()
+            })
+        }
         Request::Inspect(paths) => {
             if paths.is_empty() {
                 return Err(failure("empty"));

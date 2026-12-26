@@ -50,6 +50,8 @@ Reading the Finder selection requests Finder automation permission on first use;
 2. Choose a built-in badge, import an image, type text, or change only the folder color in **Adjustments**; the preview updates in the target card.
 3. Click **Apply**, and confirm if existing custom icons would be overwritten.
 
+On the **Text** tab, enter 1–4 characters and choose Regular, Bold, Rounded, Monospaced, or Serif. Plain text uses monochrome engraving. Color emoji default to **Original Colors**. You can switch to **Monochrome Engraving**.
+
 Press **⌘V** outside text fields or click **Paste Image** on the Image tab to paste one PNG, JPEG or static SVG file, SVG source, or PNG, JPEG or single-frame TIFF data (including screenshots). Dimple reads the clipboard only when you paste. Images are limited to 10 MiB, 4096 pixels per side and 16 million pixels total.
 
 In the **Image** tab, select **Remove solid background** to make a uniform outer background transparent and switch to monochrome engraving. Enclosed areas of the same color stay intact. Uncheck it to restore the imported image. The source file stays unchanged.

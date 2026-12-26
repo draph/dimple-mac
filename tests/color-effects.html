@@ -10,7 +10,7 @@ import { defaultParams } from '/src/renderParams.ts';
 import { createAppearance } from '/src/appearance.ts';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const png = btoa(String.fromCharCode(...new Uint8Array(await (await fetch('/tests/fixtures/badges/color/normalized/color-svg.png')).arrayBuffer())));
-const entry = {params:{...defaultParams},badge:{id:'badge-test',width:80,height:48,opaque:false,effects:['engraved','original'],text:null},badgeError:null,importing:false,text:null,textCount:null,textPending:false,revision:1,editRevision:1,source:'picker',items:[{id:'folder',path:'/tmp/isolated-test',actualPath:'/tmp/isolated-test',linked:false,kind:'directory',error:null}],issues:[],error:null,choosing:false,reading:false,checking:false,preparing:false};
+const entry = {params:{...defaultParams},badge:{id:'badge-test',width:80,height:48,opaque:false,effects:['engraved','original'],text:null},badgeError:null,importing:false,text:null,textStyle:"system",textCount:null,textPending:false,revision:1,editRevision:1,source:'picker',items:[{id:'folder',path:'/tmp/isolated-test',actualPath:'/tmp/isolated-test',linked:false,kind:'directory',error:null}],issues:[],error:null,choosing:false,reading:false,checking:false,preparing:false};
 const session = {version:'test',locale:'en',entry,operation:{canStop:false,canRetry:false,canContinue:false,revision:1,prepared:null,progress:null}};
 let release, holdUpdate=true, updates=0, prepared;
 mockIPC(async (cmd,args)=>{
@@ -19,6 +19,10 @@ mockIPC(async (cmd,args)=>{
   if(cmd==='get_badge_mask')return png;
   if(cmd==='panel_visible')return true;
   if(cmd==='get_shortcut_settings')return {settings:{enabled:false,shortcut:'alt+KeyF'},active:[],uncertain:[],saved:false,error:null,open:false,capturing:false};
+  if(cmd==='set_text_badge'){
+    if(args.expectedEditRevision!==entry.editRevision || args.text!==entry.text || args.composing)throw Error('invalid text edit');
+    entry.textStyle=args.style; entry.editRevision++; entry.revision++; return;
+  }
   if(cmd==='set_render_params'){
     updates++;
     if(holdUpdate){
@@ -111,6 +115,35 @@ try{
  check(prepared.action.images.some((image,index)=>image.png!==containImages[index].png),'Opaque apply must use cover images');
  await act(async()=>{entry.badgeError={code:'asset_error',params:{reason:'damaged'}};entry.revision++;await emit('entry-changed');});
  check(original().checked&&document.querySelector('.action-bar .primary').disabled,'Failed import retains effect while blocking old preview application');
+ await act(async()=>{
+   entry.badgeError=null;
+   entry.text='🚀';
+   entry.badge={...entry.badge,id:'text-emoji',text:entry.text,opaque:false,effects:['engraved','original']};
+   entry.revision++;
+   await emit('entry-changed');
+   document.querySelector('#badge-tab-text').click();
+ });
+ const style=document.querySelector('#badge-panel-text select');
+ check(style.options.length===5&&style.value==='system','The text panel must offer five fonts');
+ check(original().checked&&original().closest('#badge-panel-text'),'Color emoji must expose original colors');
+ await act(async()=>engraved().click());
+ check(entry.params.effect==='engraved','Emoji engraving must submit the effect');
+ for(const font of ['bold','rounded','monospace','system','serif']){
+   await act(async()=>{style.value=font;style.dispatchEvent(new Event('change',{bubbles:true}));});
+   check(entry.textStyle===font&&style.value===font,'Font changes must resubmit the active text');
+ }
+ await act(async()=>{
+   entry.text=entry.badge.text='2026'; entry.badge.effects=['engraved']; entry.revision++;
+   await emit('entry-changed');
+ });
+ check(!document.querySelector('#badge-panel-text .badge-effects'),'Plain text must hide color controls');
+ await act(async()=>{
+   entry.text=entry.badge.text=null; entry.badge.id=''; entry.textStyle='system'; entry.revision++;
+   await emit('entry-changed');
+ });
+ check(style.value==='system','Resetting the session must restore the regular font');
+ await act(async()=>{style.value='rounded';style.dispatchEvent(new Event('change',{bubbles:true}));});
+ check(style.value==='rounded'&&entry.textStyle==='system','Choosing a font before typing must not change the badge');
  document.querySelector('#result').textContent=`PASS: ${count} effect state assertions`;
 }catch(error){document.querySelector('#result').textContent=`FAIL: ${error.message}`;throw error;}
 finally{await act(async()=>root.unmount());}

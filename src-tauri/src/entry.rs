@@ -23,6 +23,9 @@ pub struct Snapshot {
     importing: bool,
     text: Option<String>,
     text_count: Option<usize>,
+    text_style: crate::text::TextStyle,
+    #[serde(skip)]
+    accepted_text_style: crate::text::TextStyle,
     text_pending: bool,
     #[serde(skip)]
     text_request: u64,
@@ -226,6 +229,8 @@ fn reset_released_defaults(s: &mut Snapshot, hidden: bool) -> bool {
     s.badge_error = None;
     s.text = None;
     s.text_count = None;
+    s.text_style = Default::default();
+    s.accepted_text_style = Default::default();
     s.text_pending = false;
     s.importing = s.native_importing;
     s.error = None;
@@ -901,6 +906,9 @@ pub fn select_badge<R: tauri::Runtime>(
     }
     s.badge_error = None;
     s.text = s.badge.text.clone();
+    if s.text.is_some() {
+        s.text_style = s.accepted_text_style;
+    }
     s.text_count = s.text.as_deref().and_then(|t| crate::text::count(t).ok());
     commit_update(&app, s);
     Ok(())
@@ -988,17 +996,28 @@ fn finish_text(s: &mut Snapshot, request: u64, result: Result<targets::Checked, 
     s.text_pending = false;
     match result.and_then(|r| {
         r.mask
+            .map(|mask| (mask, r.has_color))
             .ok_or_else(|| AppError::reason("text_error", "render"))
     }) {
-        Ok(mask) => {
-            s.params.effect = operation::Effect::Engraved;
+        Ok((mask, has_color)) => {
+            use operation::Effect;
+            let mut effects = vec![Effect::Engraved];
+            if has_color {
+                effects.push(Effect::Original);
+                if s.badge.text != s.text || !s.badge.effects.contains(&Effect::Original) {
+                    s.params.effect = Effect::Original;
+                }
+            } else {
+                s.params.effect = Effect::Engraved;
+            }
+            s.accepted_text_style = s.text_style;
             s.badge = Badge {
                 id: targets::next_id("text"),
                 width: mask.width,
                 height: mask.height,
                 opaque: false,
                 remove_solid_background: false,
-                effects: vec![operation::Effect::Engraved],
+                effects,
                 text: s.text.clone(),
             };
             s.mask = Some(std::sync::Arc::new(mask));
@@ -1031,6 +1050,7 @@ pub fn set_text_badge<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     text: String,
     composing: bool,
+    style: Option<crate::text::TextStyle>,
     expected_edit_revision: u64,
     operation_id: Option<String>,
 ) -> Result<(), AppError> {
@@ -1038,6 +1058,7 @@ pub fn set_text_badge<R: tauri::Runtime>(
     if clears_text(&text, composing) {
         return clear_badge(app, expected_edit_revision, operation_id);
     }
+    let style = style.unwrap_or_default();
     let request = {
         let inbox = app.state::<Inbox>();
         let mut s = inbox.0.lock().unwrap();
@@ -1047,6 +1068,7 @@ pub fn set_text_badge<R: tauri::Runtime>(
             expected_edit_revision,
             operation_id.as_deref(),
         )?;
+        s.text_style = style;
         let pending = s.text_pending;
         // Composition is a draft even if its interim contents are not yet valid.
         if composing && text.len() <= crate::text::BYTE_LIMIT {
@@ -1062,7 +1084,7 @@ pub fn set_text_badge<R: tauri::Runtime>(
     };
     tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(std::time::Duration::from_millis(250));
-        let result = targets::check_cancellable(targets::Request::Text(text), || {
+        let result = targets::check_cancellable(targets::Request::Text { text, style }, || {
             app.state::<Inbox>().0.lock().unwrap().text_request == request
         });
         update(&app, |s| finish_text(s, request, result));
@@ -1747,6 +1769,8 @@ mod tests {
         s.badge.text = Some("工具".into());
         s.text = Some("工具".into());
         s.text_count = Some(2);
+        s.text_style = crate::text::TextStyle::Serif;
+        s.accepted_text_style = s.text_style;
         s.params = serde_json::from_value(serde_json::json!({
             "effect":"original","scale":2.0,"offsetX":100.0,"offsetY":-100.0,"theme":"#EF4444"
         }))
@@ -1763,6 +1787,8 @@ mod tests {
         assert_eq!(s.params, crate::operation::Params::default());
         assert!(s.text.is_none());
         assert!(s.text_count.is_none());
+        assert_eq!(s.text_style, crate::text::TextStyle::System);
+        assert_eq!(s.accepted_text_style, crate::text::TextStyle::System);
         assert_eq!(s.edit_revision, edits + 1);
         assert!(!s.released);
         assert!(!super::reset_released_defaults(&mut s, true));
@@ -3817,7 +3843,7 @@ mod tests {
         assert_eq!(draft["entry"]["text"], "中文");
         assert_eq!(draft["entry"]["textPending"], true);
         assert!(ipc("set_text_badge", json!({"text":"old", "composing":false, "expectedEditRevision":version, "operationId":null})).is_err());
-        ipc("set_text_badge", json!({"text":"中文", "composing":false, "expectedEditRevision":version+1, "operationId":null})).unwrap();
+        ipc("set_text_badge", json!({"text":"中🚀", "style":"rounded", "composing":false, "expectedEditRevision":version+1, "operationId":null})).unwrap();
         let start = std::time::Instant::now();
         let ready = loop {
             let snapshot = ipc("get_session", json!({})).unwrap();
@@ -3828,7 +3854,13 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
         assert!(ready["entry"]["badgeError"].is_null());
-        assert_eq!(ready["entry"]["badge"]["text"], "中文");
+        assert_eq!(ready["entry"]["textStyle"], "rounded");
+        assert_eq!(ready["entry"]["params"]["effect"], "original");
+        assert_eq!(
+            ready["entry"]["badge"]["effects"],
+            json!(["engraved", "original"])
+        );
+        assert_eq!(ready["entry"]["badge"]["text"], "中🚀");
         assert!(
             ipc(
                 "get_badge_mask",
@@ -3844,7 +3876,8 @@ mod tests {
         assert_eq!(invalid["entry"]["badgeError"]["params"]["reason"], "length");
         ipc("select_badge", json!({"badgeId":ready["entry"]["badge"]["id"], "expectedEditRevision":version+3, "operationId":null})).unwrap();
         let restored = ipc("get_session", json!({})).unwrap();
-        assert_eq!(restored["entry"]["text"], "中文");
+        assert_eq!(restored["entry"]["textStyle"], "rounded");
+        assert_eq!(restored["entry"]["text"], "中🚀");
         assert!(restored["entry"]["badgeError"].is_null());
         ipc(
             "select_badge",
@@ -3984,6 +4017,35 @@ mod tests {
         assert_eq!(cleared["entry"]["editRevision"], revision + 1);
         assert!(ipc("get_badge_mask", json!({"badgeId":"badge-test"})).is_err());
     }
+    #[test]
+    fn changing_font_preserves_engraving_for_the_same_emoji() {
+        use crate::operation::Effect;
+        let mut s = targets();
+        let edit = |s: &mut super::Snapshot, text: &str, has_color| {
+            let request = super::start_text(s, text.into(), s.edit_revision, None).unwrap();
+            super::finish_text(
+                s,
+                request,
+                Ok(crate::targets::Checked {
+                    mask: Some(imported_mask()),
+                    has_color,
+                    ..Default::default()
+                }),
+            );
+        };
+        edit(&mut s, "🚀", true);
+        assert_eq!(s.params.effect, Effect::Original);
+        s.params.effect = Effect::Engraved;
+        s.text_style = crate::text::TextStyle::Bold;
+        edit(&mut s, "🚀", true);
+        assert_eq!(s.params.effect, Effect::Engraved);
+        edit(&mut s, "🔥", true);
+        assert_eq!(s.params.effect, Effect::Original);
+        edit(&mut s, "2026", false);
+        assert_eq!(s.params.effect, Effect::Engraved);
+        assert_eq!(s.badge.effects, [Effect::Engraved]);
+    }
+
     #[test]
     fn text_edits_preserve_assets_reject_stale_results_and_gate_preparation() {
         let mut s = targets();

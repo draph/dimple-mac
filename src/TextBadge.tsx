@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { errorMessage, translate, type Locale } from "./i18n";
-import type { Session } from "./contracts";
+import { textStyles, type TextStyle, type Session } from "./contracts";
 import { countText, draftText, syncedText } from "./textInput";
 
 export function TextBadge({ locale, session, disabled, refresh, onPending }: {
@@ -12,12 +12,13 @@ export function TextBadge({ locale, session, disabled, refresh, onPending }: {
   onPending: (pending: boolean) => void;
 }) {
   const [text, setText] = useState(() => syncedText(session.entry.text, false) ?? "");
+  const [style, setStyle] = useState(session.entry.textStyle);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [isComposing, setIsComposing] = useState(false);
   const latest = useRef({ session, refresh, onPending });
   latest.current = { session, refresh, onPending };
-  const queue = useRef<{ text: string; composing: boolean } | null>(null);
+  const queue = useRef<{ text: string; style: TextStyle; composing: boolean } | null>(null);
   const active = useRef(false);
   const sending = useRef(false);
   const composing = useRef(false);
@@ -26,14 +27,14 @@ export function TextBadge({ locale, session, disabled, refresh, onPending }: {
   const clearing = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const changeText = (value: string) => { currentText.current = value; setText(value); };
-  const enqueue = (value: string, composition: boolean, force = false) => {
+  const enqueue = (value: string, composition: boolean, force = false, font = style) => {
     const draft = draftText(value, composition);
     // Never rewrite the DOM during composition; it would end or truncate the IME draft.
     if (!composition && input.current && input.current.value !== draft) input.current.value = draft;
     if (!force && !composition && draft === currentText.current) return;
     changeText(draft);
     setError(null);
-    queue.current = { text: draft, composing: composition };
+    queue.current = { text: draft, style: font, composing: composition };
     latest.current.onPending(true);
     if (sending.current) return;
     sending.current = true;
@@ -69,8 +70,11 @@ export function TextBadge({ locale, session, disabled, refresh, onPending }: {
   useEffect(() => {
     if (working || sending.current || queue.current) return;
     const next = syncedText(session.entry.text, composing.current);
-    if (next !== null) changeText(next);
-  }, [session.entry.text, working]);
+    if (next !== null) {
+      changeText(next);
+      setStyle(session.entry.textStyle);
+    }
+  }, [session.entry.text, session.entry.textStyle, working]);
   useEffect(() => { setError(null); }, [session.entry.badge.id]);
   const clear = async () => {
     if (working || clearing.current || sending.current || queue.current) return;
@@ -105,6 +109,16 @@ export function TextBadge({ locale, session, disabled, refresh, onPending }: {
       </span>
     </div>
     <p id="badge-text-hint" className="muted">{t("text.hint")}</p>
+    <label className="text-style">{t("text.style")}
+      <select value={style} disabled={disabled || isComposing || working || (session.entry.importing && !session.entry.textPending)}
+        onChange={event => {
+          const font = event.target.value as TextStyle;
+          setStyle(font);
+          if (text.trim()) enqueue(text, false, true, font);
+        }}>
+        {textStyles.map(font => <option key={font} value={font}>{t(`text.style.${font}`)}</option>)}
+      </select>
+    </label>
     {error !== null && <p role="alert" className="error">{errorMessage(locale, error)}</p>}
   </div>;
 }
