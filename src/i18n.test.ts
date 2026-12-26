@@ -66,7 +66,7 @@ test("target and operation errors use bounded reason mappings", () => {
 
 test("asset errors have bounded localized reasons", () => {
   for (const locale of ["en", "zh-Hans"] as const) {
-    for (const reason of ["size", "damaged", "unsupported", "empty", "reference", "complexity", "timeout"]) {
+    for (const reason of ["size", "damaged", "unsupported", "empty", "reference", "complexity", "timeout", "clipboardEmpty"]) {
       assert.equal(errorMessage(locale, {code: "asset_error", params: {reason}}), translate(locale, `asset.error.${reason}`));
     }
     assert.equal(errorMessage(locale, {code: "asset_error", params: {reason: "/private/path"}}), translate(locale, "error.generic"));

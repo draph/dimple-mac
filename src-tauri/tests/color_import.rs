@@ -37,6 +37,14 @@ fn real_worker_imports_high_entropy_rgba_above_the_old_stdout_limit() {
             .unwrap();
     }
     assert!(fs::metadata(&path.0).unwrap().len() < 10 * 1024 * 1024);
+    let header = serde_json::to_vec(&serde_json::json!({"Inspect":[path.0]})).unwrap();
+    assert_large_mask(&header);
+    let mut clipboard = b"{\"BadgeBytes\":{\"format\":\"Png\"}}\n".to_vec();
+    clipboard.extend(fs::read(&path.0).unwrap());
+    assert_large_mask(&clipboard);
+}
+
+fn assert_large_mask(input: &[u8]) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_Dimple"))
         .arg("--target-check-worker")
         .stdin(Stdio::piped())
@@ -44,12 +52,7 @@ fn real_worker_imports_high_entropy_rgba_above_the_old_stdout_limit() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&serde_json::to_vec(&serde_json::json!({"Inspect":[path.0]})).unwrap())
-        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(output.stdout.len() > 4 * 1024 * 1024);

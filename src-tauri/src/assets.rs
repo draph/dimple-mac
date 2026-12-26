@@ -13,7 +13,7 @@ use std::{
 #[path = "assets/jpeg.rs"]
 mod jpeg;
 
-const FILE_LIMIT: usize = 10 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: usize = 10 * 1024 * 1024;
 const NODE_LIMIT: usize = 20_000;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -61,19 +61,35 @@ pub fn load(path: &Path) -> Result<Mask, AppError> {
     file.take(FILE_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| error("unavailable"))?;
+    load_bytes(file_format(path).ok_or_else(|| error("type"))?, &bytes)
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum BadgeFormat {
+    Png,
+    Svg,
+    Jpeg,
+    Tiff,
+}
+
+pub fn file_format(path: &Path) -> Option<BadgeFormat> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some(BadgeFormat::Png),
+        "svg" => Some(BadgeFormat::Svg),
+        "jpg" | "jpeg" => Some(BadgeFormat::Jpeg),
+        _ => None,
+    }
+}
+
+pub fn load_bytes(format: BadgeFormat, bytes: &[u8]) -> Result<Mask, AppError> {
     if bytes.len() > FILE_LIMIT {
         return Err(error("size"));
     }
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => png_mask(&bytes),
-        Some("svg") => svg_mask(&bytes),
-        Some("jpg" | "jpeg") => jpeg::decode(&bytes),
-        _ => Err(error("type")),
+    match format {
+        BadgeFormat::Png => png_mask(bytes),
+        BadgeFormat::Svg => svg_mask(bytes),
+        BadgeFormat::Jpeg => jpeg::decode(bytes),
+        BadgeFormat::Tiff => jpeg::decode_tiff(bytes),
     }
 }
 fn png_mask(bytes: &[u8]) -> Result<Mask, AppError> {
@@ -790,6 +806,53 @@ mod tests {
         reader.next_frame(&mut data).unwrap();
         data
     }
+    #[test]
+    fn clipboard_formats_are_bounded_and_preserve_alpha() {
+        use BadgeFormat::*;
+        let png = png_bytes(1, 1, png::ColorType::Rgba, &[255, 0, 0, 128]);
+        assert_eq!(decoded(&load_bytes(Png, &png).unwrap()), [255, 0, 0, 128]);
+        assert!(
+            load_bytes(
+                Jpeg,
+                include_bytes!("../../tests/fixtures/badges/color/rgb.jpg")
+            )
+            .unwrap()
+            .opaque
+        );
+        assert!(load_bytes(Svg, &svg("<circle cx='8' cy='8' r='6'/>")).is_ok());
+        assert!(load_bytes(Svg, &svg("<script/>")).is_err());
+        let large = vec![0; FILE_LIMIT + 1];
+        for format in [Png, Svg, Jpeg, Tiff] {
+            assert_eq!(reason(load_bytes(format, &large)), "size");
+            assert!(load_bytes(format, b"invalid").is_err());
+        }
+        // Little-endian, uncompressed TIFF with one straight-alpha red pixel.
+        let mut tiff = b"II\x2a\0\x08\0\0\0\x0b\0".to_vec();
+        for (tag, kind, count, value) in [
+            (256u16, 4u16, 1u32, 1u32),
+            (257, 4, 1, 1),
+            (258, 3, 4, 146),
+            (259, 3, 1, 1),
+            (262, 3, 1, 2),
+            (273, 4, 1, 154),
+            (277, 3, 1, 4),
+            (278, 4, 1, 1),
+            (279, 4, 1, 4),
+            (284, 3, 1, 1),
+            (338, 3, 1, 2),
+        ] {
+            tiff.extend(tag.to_le_bytes());
+            tiff.extend(kind.to_le_bytes());
+            tiff.extend(count.to_le_bytes());
+            tiff.extend(value.to_le_bytes());
+        }
+        tiff.extend([0, 0, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0, 255, 0, 0, 128]);
+        assert_eq!(decoded(&load_bytes(Tiff, &tiff).unwrap()), [255, 0, 0, 128]);
+        assert!(load_bytes(Tiff, &png).is_err());
+        tiff[18..22].copy_from_slice(&4097u32.to_le_bytes());
+        assert!(load_bytes(Tiff, &tiff).is_err());
+    }
+
     #[test]
     fn colors_and_alpha_survive_png_and_svg_normalization() {
         let mask = png_mask(&png_bytes(

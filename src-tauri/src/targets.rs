@@ -56,6 +56,11 @@ pub enum Request {
     Inspect(Vec<PathBuf>),
     Fingerprint(Vec<Target>),
     Text(String),
+    BadgeBytes {
+        format: crate::assets::BadgeFormat,
+        #[serde(skip)]
+        data: Vec<u8>,
+    },
 }
 fn failure(reason: &'static str) -> AppError {
     AppError::reason("invalid_input", reason)
@@ -160,6 +165,10 @@ pub fn revalidate(target: &Target) -> Result<(), AppError> {
 }
 fn execute(request: Request) -> Result<Checked, AppError> {
     match request {
+        Request::BadgeBytes { format, data } => Ok(Checked {
+            mask: Some(crate::assets::load_bytes(format, &data)?),
+            ..Default::default()
+        }),
         Request::Text(text) => Ok(Checked {
             mask: Some(crate::text::render(&text)?),
             ..Default::default()
@@ -249,15 +258,7 @@ pub fn worker() -> bool {
         libc::alarm(11);
     }
     let result = objc2::rc::autoreleasepool(|_| {
-        let mut bytes = Vec::new();
-        std::io::stdin()
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(io_error)?;
-        if bytes.len() > 1024 * 1024 {
-            return Err(failure("budget"));
-        }
-        let request = serde_json::from_slice(&bytes).map_err(|_| failure("payload"))?;
+        let request = read_request(std::io::stdin().lock())?;
         execute(request)
     });
     if let Ok(bytes) = serde_json::to_vec(&result) {
@@ -265,6 +266,34 @@ pub fn worker() -> bool {
     }
     true
 }
+// Only badge requests carry a raw body after the one-line JSON header.
+const HEADER_LIMIT: usize = 1024 * 1024;
+fn read_request(mut input: impl std::io::BufRead) -> Result<Request, AppError> {
+    use std::io::BufRead;
+    let mut header = Vec::new();
+    input
+        .by_ref()
+        .take(HEADER_LIMIT as u64 + 1)
+        .read_until(b'\n', &mut header)
+        .map_err(io_error)?;
+    if header.len() > HEADER_LIMIT {
+        return Err(failure("budget"));
+    }
+    let mut request = serde_json::from_slice(&header).map_err(|_| failure("payload"))?;
+    if let Request::BadgeBytes { data, .. } = &mut request {
+        input
+            .take(crate::assets::FILE_LIMIT as u64 + 1)
+            .read_to_end(data)
+            .map_err(io_error)?;
+        if data.len() > crate::assets::FILE_LIMIT {
+            return Err(AppError::reason("asset_error", "size"));
+        }
+    } else if !input.fill_buf().map_err(io_error)?.is_empty() {
+        return Err(failure("payload"));
+    }
+    Ok(request)
+}
+
 // Command integration tests exercise the same inspector in-process; the real worker has a separate executable-level check.
 #[cfg(test)]
 pub fn check(request: Request) -> Result<Checked, AppError> {
@@ -294,9 +323,16 @@ pub fn check_cancellable(
     if !current() {
         return Err(failure("check"));
     }
-    let input = serde_json::to_vec(&request).map_err(|_| failure("payload"))?;
-    if input.len() > 1024 * 1024 {
+    let mut input = serde_json::to_vec(&request).map_err(|_| failure("payload"))?;
+    if input.len() > HEADER_LIMIT {
         return Err(failure("budget"));
+    }
+    if let Request::BadgeBytes { data, .. } = request {
+        if data.len() > crate::assets::FILE_LIMIT {
+            return Err(crate::localization::AppError::reason("asset_error", "size"));
+        }
+        input.push(b'\n');
+        input.extend(data);
     }
     let mut command = Command::new(std::env::current_exe().map_err(io_error)?);
     command.arg("--target-check-worker");

@@ -15,6 +15,7 @@ use std::{
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     fn CGImageSourceCreateWithData(data: &CFData, options: *const c_void) -> *const c_void;
+    fn CGImageSourceGetType(source: *const c_void) -> *const CFString;
     fn CGImageSourceGetStatus(source: *const c_void) -> i32;
     fn CGImageSourceGetCount(source: *const c_void) -> usize;
     fn CGImageSourceGetStatusAtIndex(source: *const c_void, index: usize) -> i32;
@@ -48,6 +49,17 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Mask, AppError> {
     if !complete_jpeg(bytes) {
         return Err(error("damaged"));
     }
+    decode_image(bytes, "public.jpeg")
+}
+
+pub(super) fn decode_tiff(bytes: &[u8]) -> Result<Mask, AppError> {
+    if !bytes.starts_with(b"II\x2a\0") && !bytes.starts_with(b"MM\0\x2a") {
+        return Err(error("damaged"));
+    }
+    decode_image(bytes, "public.tiff")
+}
+
+fn decode_image(bytes: &[u8], expected: &str) -> Result<Mask, AppError> {
     // Read metadata and enforce budgets before asking ImageIO to decode pixels.
     unsafe {
         let data = CFData::from_bytes(bytes);
@@ -58,6 +70,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Mask, AppError> {
         let source = Source(source);
         if CGImageSourceGetStatus(source.0) != 0 {
             return Err(error("damaged"));
+        }
+        let kind = CGImageSourceGetType(source.0);
+        if kind.is_null() || (*kind).to_string() != expected {
+            return Err(error("unsupported"));
         }
         if CGImageSourceGetCount(source.0) != 1 {
             return Err(error("unsupported"));
@@ -125,7 +141,17 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Mask, AppError> {
         );
         drop(context);
         // ImageIO can create a lazy image even when decoding fails during drawing.
-        if pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
+        if expected == "public.tiff" {
+            // Core Graphics draws premultiplied RGBA, while PNG stores straight alpha.
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                let alpha = u16::from(pixel[3]);
+                if (1..255).contains(&alpha) {
+                    for channel in &mut pixel[..3] {
+                        *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                    }
+                }
+            }
+        } else if pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
             return Err(error("damaged"));
         }
         let (pixels, ow, oh) = orient(pixels, w, h, orientation);

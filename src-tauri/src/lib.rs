@@ -202,6 +202,7 @@ pub fn run() {
             panel::panel_ready,
             entry::choose_targets,
             entry::choose_badge,
+            entry::paste_badge,
             entry::select_badge,
             entry::clear_badge,
             entry::set_text_badge,

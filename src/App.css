@@ -133,7 +133,7 @@ dialog p { margin-bottom: 8px; }
 .badge-error .error { margin-top: 0; }
 #badge-panel-text > .badge-error { margin-top: 8px; }
 .image-badge { display: grid; gap: 8px; }
-.image-import { display: flex; align-items: center; gap: 10px; }
+.image-import { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .image-thumbnail { width: 48px; height: 48px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: #808080; }
 .badge-effects { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; font-size: 12px; }
 .badge-effects label { display: inline-flex; align-items: center; gap: 5px; }

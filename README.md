@@ -50,6 +50,8 @@ Reading the Finder selection requests Finder automation permission on first use;
 2. Choose a built-in badge, import an image, type text, or change only the folder color in **Adjustments**; the preview updates in the target card.
 3. Click **Apply**, and confirm if existing custom icons would be overwritten.
 
+Press **⌘V** outside text fields or click **Paste Image** on the Image tab to paste one PNG, JPEG or static SVG file, SVG source, or PNG, JPEG or single-frame TIFF data (including screenshots). Dimple reads the clipboard only when you paste. Images are limited to 10 MiB, 4096 pixels per side and 16 million pixels total.
+
 Input above 100 folders, mixed folders and badges, or an entirely invalid selection is rejected with a message and the previous targets are kept. Partial batch results offer **Retry Failed**, **Continue Remaining**, and **Stop Remaining**. A write that times out is not cancelled; wait for its result.
 
 **Clear Folder Icon** returns folders to the system icon and does not recover previous custom icons. Import limits and rejected SVG features are reported in the panel, and **Adjustments** controls scale, position, and folder color.

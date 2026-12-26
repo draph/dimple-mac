@@ -161,6 +161,29 @@ export default function App({ appearance }: { appearance: AppearanceController }
   };
   const effectGuard = useRef(false);
   const [effectPending, setEffectPending] = useState(false);
+  const pasteDisabled = busy || settingsOpen || adjustmentsOpen || textQueued || paramsPending || effectPending || !!entry?.importing;
+  const pasteBadge = useCallback(() => {
+    if (pasteDisabled || !entry || dialog.current?.open || submitGuard.current) return;
+    setBadgeTab("image");
+    command("paste_badge", { expectedEditRevision: entry.editRevision, operationId: progress?.operationId ?? null });
+  }, [pasteDisabled, entry, command, progress?.operationId]);
+  useEffect(() => {
+    const onPaste = (event: KeyboardEvent | ClipboardEvent) => {
+      if (event.defaultPrevented || pasteDisabled || dialog.current?.open) return;
+      if (event.target instanceof HTMLElement && (event.target.matches("input, textarea") || event.target.isContentEditable)) return;
+      if (event instanceof KeyboardEvent && (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+        event.repeat || event.isComposing || event.key.toLowerCase() !== "v")) return;
+      event.preventDefault();
+      pasteBadge();
+    };
+    window.addEventListener("keydown", onPaste);
+    // The native Edit menu can deliver Paste directly to the WebView.
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onPaste);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [pasteBadge, pasteDisabled]);
   const changeEffect = async (effect: Effect) => {
     if (effectGuard.current || busy || paramsPending || !entry) return;
     effectGuard.current = true;
@@ -331,6 +354,7 @@ export default function App({ appearance }: { appearance: AppearanceController }
           <div className="image-import">
             {imageBadge && badgeSource && <img className="image-thumbnail" src={badgeSource} alt={t("badge.imported")} />}
             <button aria-describedby="badge-image-hint" disabled={busy || textQueued || paramsPending || entry?.importing} onClick={() => command("choose_badge")}>{t(imageBadge ? "badge.replace" : "badge.import")}</button>
+            <button className="quiet" aria-keyshortcuts="Meta+V" disabled={pasteDisabled} onClick={pasteBadge}>{t("badge.paste")}</button>
             {imageBadge && <button className="quiet" disabled={busy || textQueued || paramsPending || entry?.importing}
               onClick={() => command("clear_badge", { expectedEditRevision: entry!.editRevision, operationId: progress?.operationId ?? null })}>{t("badge.removeImage")}</button>}
           </div>

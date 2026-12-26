@@ -12,7 +12,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const png = btoa(String.fromCharCode(...new Uint8Array(await (await fetch('/tests/fixtures/badges/color/normalized/color-svg.png')).arrayBuffer())));
 const entry = {params:{...defaultParams},badge:{id:'text-old',width:80,height:48,opaque:false,effects:['engraved'],text:'old'},badgeError:{code:'text_error',params:{reason:'empty'}},importing:false,text:'',textCount:0,textPending:false,revision:1,editRevision:1,source:'text',items:[{id:'folder',path:'/tmp/isolated-test',actualPath:'/tmp/isolated-test',linked:false,kind:'directory',error:null}],issues:[],error:null,choosing:false,reading:false,checking:false,preparing:false};
 const session = {version:'test',locale:'en',entry,operation:{canStop:false,canRetry:false,canContinue:false,revision:1,prepared:null,progress:null}};
-mockIPC(async (cmd) => {
+const pastes = [];
+mockIPC(async (cmd, args) => {
+  if (cmd === 'paste_badge') pastes.push(args);
   if (cmd === 'get_session') return structuredClone(session);
   if (cmd === 'get_language') return {locale:'en',preference:'system',saved:false,revision:0};
   if (cmd === 'get_badge_mask') return png;
@@ -68,6 +70,30 @@ try {
   await act(async () => tab('icon').click());
   check(panel('image').hidden && tab('image').querySelector('.badge-tab-error'), 'Switching tabs must keep the error marker');
   check(!document.querySelector('.badge-section > .error'), 'Switching tabs must not move the error out of the panel');
+  const paste = (target, options = {}) => target.dispatchEvent(new KeyboardEvent('keydown',
+    {key:'v',metaKey:true,bubbles:true,cancelable:true,...options}));
+  await act(async () => {
+    paste(panel('icon').querySelector('input'));
+    paste(document.body, {shiftKey:true});
+    paste(document.body, {repeat:true});
+  });
+  check(!pastes.length, 'Editing, modified shortcuts and repeats must be ignored');
+  const adjustments = document.querySelector('.adjustments-trigger');
+  await act(async () => adjustments.click());
+  await act(async () => paste(document.activeElement));
+  check(!pastes.length && !document.querySelector('#adjustments-panel').hidden, 'Adjustment dialog must block paste');
+  await act(async () => adjustments.click());
+  await act(async () => paste(document.body));
+  check(!panel('image').hidden && pastes.length === 1, 'Command-V must switch to Image and paste once');
+  check(pastes[0].expectedEditRevision === entry.editRevision && pastes[0].operationId === null, 'Paste must carry the edit context');
+  await act(async () => panel('image').querySelector('[aria-keyshortcuts]').click());
+  check(pastes.length === 2, 'The paste button must invoke the same command');
+  entry.importing = true;
+  entry.revision++;
+  await act(async () => emit('entry-changed'));
+  await settle(() => panel('image').querySelector('[aria-keyshortcuts]').disabled);
+  await act(async () => paste(document.body));
+  check(pastes.length === 2, 'Importing must block paste');
   document.querySelector('#result').textContent = `PASS: ${count} badge error scope assertions`;
 } catch (error) {
   document.querySelector('#result').textContent = `FAIL: ${error.message}`;

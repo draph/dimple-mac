@@ -716,6 +716,58 @@ pub fn choose_targets<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     });
 }
 #[tauri::command]
+pub fn paste_badge<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    expected_edit_revision: u64,
+    operation_id: Option<String>,
+) -> Result<(), AppError> {
+    let revision = {
+        let inbox = app.state::<Inbox>();
+        let mut s = inbox.0.lock().unwrap();
+        validate_edit(&s, expected_edit_revision, operation_id.as_deref())?;
+        s.checking = true;
+        s.native_importing = true;
+        s.importing = true;
+        s.request += 1;
+        let revision = s.request;
+        commit_update(&app, s);
+        revision
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let checked = objc2::rc::autoreleasepool(|_| crate::macos::read_clipboard_badge())
+            .and_then(|badge| {
+                check_clipboard_badge(badge, || {
+                    app.state::<Inbox>().0.lock().unwrap().request == revision
+                })
+            });
+        update(&app, |s| {
+            finish_native_input(s, revision, "clipboard", checked)
+        });
+    });
+    Ok(())
+}
+
+fn check_clipboard_badge(
+    badge: crate::macos::ClipboardBadge,
+    current: impl Fn() -> bool,
+) -> Result<Vec<InputItem>, AppError> {
+    use crate::macos::ClipboardBadge;
+    let request = match badge {
+        ClipboardBadge::File(path) => targets::Request::Inspect(vec![path]),
+        ClipboardBadge::Bytes { format, data } => targets::Request::BadgeBytes { format, data },
+    };
+    // A directory named like an image must never replace the selected targets.
+    let mask = targets::check_cancellable(request, current)?
+        .mask
+        .ok_or_else(|| AppError::reason("asset_error", "clipboardEmpty"))?;
+    Ok(vec![InputItem {
+        kind: "badge",
+        mask: Some(mask),
+        ..Default::default()
+    }])
+}
+
+#[tauri::command]
 pub fn choose_badge<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     use tauri_plugin_dialog::DialogExt;
     {
@@ -1149,8 +1201,8 @@ fn finder_output(
     Ok(bytes)
 }
 
-fn accept_edit(
-    s: &mut Snapshot,
+fn validate_edit(
+    s: &Snapshot,
     expected_edit_revision: u64,
     operation_id: Option<&str>,
 ) -> Result<(), AppError> {
@@ -1162,6 +1214,14 @@ fn accept_edit(
     {
         return Err(AppError::reason("target_changed", "changed"));
     }
+    Ok(())
+}
+fn accept_edit(
+    s: &mut Snapshot,
+    expected_edit_revision: u64,
+    operation_id: Option<&str>,
+) -> Result<(), AppError> {
+    validate_edit(s, expected_edit_revision, operation_id)?;
     s.request += 1;
     edited(s);
     s.error = None;
@@ -1240,6 +1300,41 @@ pub fn can_hide<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::operation::{ItemStatus, Phase};
+    #[test]
+    fn clipboard_failures_and_stale_results_preserve_the_current_badge() {
+        use super::*;
+        use crate::{assets::BadgeFormat, macos::ClipboardBadge};
+        let mut s = Snapshot::default();
+        let input = || {
+            check_clipboard_badge(
+                ClipboardBadge::Bytes {
+                    format: BadgeFormat::Svg,
+                    data: include_bytes!("../../tests/fixtures/badges/color/color.svg").to_vec(),
+                },
+                || true,
+            )
+        };
+        finish_native_input(&mut s, 0, "clipboard", input());
+        let id = s.badge.id.clone();
+        assert!(!id.is_empty());
+        assert_eq!(s.edit_revision, 1);
+        assert!(validate_edit(&s, 0, None).is_err());
+        assert!(validate_edit(&s, 1, Some("stale")).is_err());
+        s.request = 2;
+        s.checking = true;
+        s.importing = true;
+        s.native_importing = true;
+        assert!(validate_edit(&s, 1, None).is_err());
+        finish_native_input(&mut s, 1, "clipboard", input());
+        assert!(s.importing);
+        let directory = check_clipboard_badge(ClipboardBadge::File(std::env::temp_dir()), || true);
+        finish_native_input(&mut s, 2, "clipboard", directory);
+        assert_eq!(s.badge_error.unwrap().params["reason"], "clipboardEmpty");
+        assert_eq!(s.badge.id, id);
+        assert_eq!(s.edit_revision, 1);
+        assert!(!s.importing && !s.checking && s.items.is_empty());
+    }
+
     #[test]
     fn settings_native_and_ipc_entries_recheck_operations_and_do_not_queue_opening() {
         let app = tauri::test::mock_builder()
