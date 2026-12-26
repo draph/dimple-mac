@@ -21,7 +21,7 @@ Dimple's own code is MIT-licensed; the complete text is in `LICENSE`.
 
 ### Original built-in badges
 
-The 20 SVG badges listed in `src/assets/icons.json` are original geometric
+The 60 SVG badges listed in `src/assets/icons.json` are original geometric
 artwork created for Dimple with AI assistance, Copyright (c) 2026 efun, under
 this project's MIT license. The complete MIT text accompanies the application in
 `LICENSE`. These badges use no third-party icon artwork, brand logos, SF

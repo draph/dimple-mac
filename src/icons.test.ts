@@ -5,8 +5,10 @@ import { icons, categories, searchIcons } from "./icons.ts";
 import { translate } from "./i18n.ts";
 
 test("the offline catalog has five licensed icons per category and localized names", () => {
+  assert.equal(icons.length, 60);
+  assert.equal(new Set(categories).size, 12);
   assert.equal(new Set(icons.map(icon => icon.id)).size, icons.length);
-  for (const category of categories) assert.ok(icons.filter(icon => icon.category === category).length >= 5);
+  for (const category of categories) assert.equal(icons.filter(icon => icon.category === category).length, 5);
   for (const icon of icons) {
     assert.ok(categories.includes(icon.category));
     assert.equal(icon.license, "MIT");
@@ -35,6 +37,8 @@ test("search matches bilingual names, categories and keywords with case and whit
       assert.deepEqual(searchIcons(translate(locale, `category.${category}`)), expected);
     }
   }
+  assert.deepEqual(searchIcons("指纹", "security").map(icon => icon.id), ["fingerprint"]);
+  assert.deepEqual(searchIcons("  FLIGHT ", "life").map(icon => icon.id), ["plane"]);
   assert.deepEqual(searchIcons("terminal", "media"), []);
   assert.deepEqual(searchIcons("no-such-icon"), []);
 });

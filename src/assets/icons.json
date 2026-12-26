@@ -265,5 +265,525 @@
     ],
     "source": "src/assets/microphone.svg",
     "license": "MIT"
+  },
+  {
+    "id": "document",
+    "category": "documents",
+    "name": "icon.document",
+    "keywords": [
+      "文件",
+      "纸张",
+      "file",
+      "page"
+    ],
+    "source": "src/assets/document.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "book",
+    "category": "documents",
+    "name": "icon.book",
+    "keywords": [
+      "阅读",
+      "教材",
+      "read",
+      "library"
+    ],
+    "source": "src/assets/book.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "bookmark",
+    "category": "documents",
+    "name": "icon.bookmark",
+    "keywords": [
+      "收藏",
+      "标记",
+      "favorite",
+      "save"
+    ],
+    "source": "src/assets/bookmark.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "notebook",
+    "category": "documents",
+    "name": "icon.notebook",
+    "keywords": [
+      "日记",
+      "记录",
+      "journal",
+      "memo"
+    ],
+    "source": "src/assets/notebook.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "archive",
+    "category": "documents",
+    "name": "icon.archive",
+    "keywords": [
+      "压缩",
+      "存档",
+      "zip",
+      "storage"
+    ],
+    "source": "src/assets/archive.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "briefcase",
+    "category": "workspace",
+    "name": "icon.briefcase",
+    "keywords": [
+      "公文包",
+      "商务",
+      "job",
+      "business"
+    ],
+    "source": "src/assets/briefcase.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "calendar",
+    "category": "workspace",
+    "name": "icon.calendar",
+    "keywords": [
+      "日期",
+      "日程",
+      "date",
+      "schedule"
+    ],
+    "source": "src/assets/calendar.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "clock",
+    "category": "workspace",
+    "name": "icon.clock",
+    "keywords": [
+      "时间",
+      "计时",
+      "time",
+      "timer"
+    ],
+    "source": "src/assets/clock.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "checklist",
+    "category": "workspace",
+    "name": "icon.checklist",
+    "keywords": [
+      "待办",
+      "任务",
+      "todo",
+      "tasks"
+    ],
+    "source": "src/assets/checklist.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "inbox",
+    "category": "workspace",
+    "name": "icon.inbox",
+    "keywords": [
+      "接收",
+      "待处理",
+      "receive",
+      "pending"
+    ],
+    "source": "src/assets/inbox.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "palette",
+    "category": "design",
+    "name": "icon.palette",
+    "keywords": [
+      "颜色",
+      "绘画",
+      "color",
+      "paint"
+    ],
+    "source": "src/assets/palette.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "pen",
+    "category": "design",
+    "name": "icon.pen",
+    "keywords": [
+      "书写",
+      "笔尖",
+      "ink",
+      "nib"
+    ],
+    "source": "src/assets/pen.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "layers",
+    "category": "design",
+    "name": "icon.layers",
+    "keywords": [
+      "堆叠",
+      "叠加",
+      "stack",
+      "overlay"
+    ],
+    "source": "src/assets/layers.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "image",
+    "category": "design",
+    "name": "icon.image",
+    "keywords": [
+      "照片",
+      "相册",
+      "photo",
+      "gallery"
+    ],
+    "source": "src/assets/image.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "sparkles",
+    "category": "design",
+    "name": "icon.sparkles",
+    "keywords": [
+      "创意",
+      "闪光",
+      "idea",
+      "magic"
+    ],
+    "source": "src/assets/sparkles.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "cloud",
+    "category": "cloud",
+    "name": "icon.cloud",
+    "keywords": [
+      "同步",
+      "备份",
+      "sync",
+      "backup"
+    ],
+    "source": "src/assets/cloud.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "globe",
+    "category": "cloud",
+    "name": "icon.globe",
+    "keywords": [
+      "地球",
+      "网站",
+      "internet",
+      "web"
+    ],
+    "source": "src/assets/globe.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "download",
+    "category": "cloud",
+    "name": "icon.download",
+    "keywords": [
+      "保存",
+      "获取",
+      "fetch",
+      "save"
+    ],
+    "source": "src/assets/download.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "upload",
+    "category": "cloud",
+    "name": "icon.upload",
+    "keywords": [
+      "发送",
+      "发布",
+      "send",
+      "publish"
+    ],
+    "source": "src/assets/upload.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "link",
+    "category": "cloud",
+    "name": "icon.link",
+    "keywords": [
+      "网址",
+      "关联",
+      "url",
+      "chain"
+    ],
+    "source": "src/assets/link.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "lock",
+    "category": "security",
+    "name": "icon.lock",
+    "keywords": [
+      "密码",
+      "加密",
+      "password",
+      "encrypt"
+    ],
+    "source": "src/assets/lock.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "shield",
+    "category": "security",
+    "name": "icon.shield",
+    "keywords": [
+      "防护",
+      "防御",
+      "protect",
+      "defense"
+    ],
+    "source": "src/assets/shield.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "eye",
+    "category": "security",
+    "name": "icon.eye",
+    "keywords": [
+      "可见",
+      "预览",
+      "visible",
+      "preview"
+    ],
+    "source": "src/assets/eye.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "fingerprint",
+    "category": "security",
+    "name": "icon.fingerprint",
+    "keywords": [
+      "指纹",
+      "身份",
+      "identity",
+      "biometric"
+    ],
+    "source": "src/assets/fingerprint.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "vault",
+    "category": "security",
+    "name": "icon.vault",
+    "keywords": [
+      "保密",
+      "金库",
+      "safe",
+      "secret"
+    ],
+    "source": "src/assets/vault.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "wallet",
+    "category": "finance",
+    "name": "icon.wallet",
+    "keywords": [
+      "现金",
+      "支付",
+      "cash",
+      "payment"
+    ],
+    "source": "src/assets/wallet.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "receipt",
+    "category": "finance",
+    "name": "icon.receipt",
+    "keywords": [
+      "发票",
+      "收据",
+      "invoice",
+      "bill"
+    ],
+    "source": "src/assets/receipt.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "chart",
+    "category": "finance",
+    "name": "icon.chart",
+    "keywords": [
+      "统计",
+      "报表",
+      "analytics",
+      "report"
+    ],
+    "source": "src/assets/chart.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "tag",
+    "category": "finance",
+    "name": "icon.tag",
+    "keywords": [
+      "价格",
+      "折扣",
+      "price",
+      "sale"
+    ],
+    "source": "src/assets/tag.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "shopping-bag",
+    "category": "finance",
+    "name": "icon.shopping-bag",
+    "keywords": [
+      "购物",
+      "商店",
+      "shop",
+      "purchase"
+    ],
+    "source": "src/assets/shopping-bag.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "user",
+    "category": "people",
+    "name": "icon.user",
+    "keywords": [
+      "用户",
+      "账户",
+      "profile",
+      "account"
+    ],
+    "source": "src/assets/user.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "users",
+    "category": "people",
+    "name": "icon.users",
+    "keywords": [
+      "成员",
+      "群组",
+      "members",
+      "group"
+    ],
+    "source": "src/assets/users.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "mail",
+    "category": "people",
+    "name": "icon.mail",
+    "keywords": [
+      "信封",
+      "通信",
+      "email",
+      "letter"
+    ],
+    "source": "src/assets/mail.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "chat",
+    "category": "people",
+    "name": "icon.chat",
+    "keywords": [
+      "聊天",
+      "对话",
+      "conversation",
+      "message"
+    ],
+    "source": "src/assets/chat.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "megaphone",
+    "category": "people",
+    "name": "icon.megaphone",
+    "keywords": [
+      "通知",
+      "广播",
+      "announcement",
+      "notice"
+    ],
+    "source": "src/assets/megaphone.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "home",
+    "category": "life",
+    "name": "icon.home",
+    "keywords": [
+      "房子",
+      "住宅",
+      "house",
+      "family"
+    ],
+    "source": "src/assets/home.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "star",
+    "category": "life",
+    "name": "icon.star",
+    "keywords": [
+      "收藏",
+      "重要",
+      "favorite",
+      "important"
+    ],
+    "source": "src/assets/star.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "heart",
+    "category": "life",
+    "name": "icon.heart",
+    "keywords": [
+      "爱心",
+      "喜欢",
+      "like",
+      "favorite"
+    ],
+    "source": "src/assets/heart.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "gamepad",
+    "category": "life",
+    "name": "icon.gamepad",
+    "keywords": [
+      "手柄",
+      "娱乐",
+      "controller",
+      "gaming"
+    ],
+    "source": "src/assets/gamepad.svg",
+    "license": "MIT"
+  },
+  {
+    "id": "plane",
+    "category": "life",
+    "name": "icon.plane",
+    "keywords": [
+      "飞机",
+      "航班",
+      "flight",
+      "trip"
+    ],
+    "source": "src/assets/plane.svg",
+    "license": "MIT"
   }
 ]
