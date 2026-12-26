@@ -4,7 +4,9 @@
 
 一款 macOS 菜单栏工具，为文件夹添加具有原生凹陷质感的自定义图标。选中文件夹、选择徽标、应用，在同一个面板完成。
 
-Dimple 使用 Tauri v2、Rust、React、TypeScript、Vite 和 Tailwind。
+<p align="center">
+  <img src="docs/images/dimple-zh-CN.png" width="490" alt="Dimple 主界面为两个文件夹预览代码括号徽标">
+</p>
 
 ## 功能
 
@@ -14,6 +16,10 @@ Dimple 使用 Tauri v2、Rust、React、TypeScript、Vite 和 Tailwind。
 - 通过菜单栏、全局快捷键（默认 **⌥F**）、Finder 服务或拖入文件夹打开面板。
 - 确认后清除自定义图标、改用系统默认图标；覆盖和清除均不可撤销。
 - 离线使用，无账号、遥测或上传。
+
+<p align="center">
+  <img src="docs/images/finder.png" width="640" alt="Finder 中的默认文件夹与带有调色板、音符、代码括号和 JP 文字徽标的彩色文件夹">
+</p>
 
 ## 安装
 
@@ -81,6 +87,8 @@ Dimple 完全离线工作：无账号、遥测或上传。唯一的联网是主�
 问题与功能建议请提交到 [GitHub Issues](https://github.com/draph/dimple-mac/issues)。报告时请附应用版本、macOS 版本和架构。
 
 ## 从源码构建
+
+Dimple 使用 Tauri v2、Rust、React、TypeScript、Vite 和 Tailwind。
 
 使用 Node.js 24、npm 12、`rust-toolchain.toml` 固定的 Rust 工具链，以及带 macOS SDK 的 Xcode 或 Command Line Tools。依赖由 npm 和 Cargo lockfile 固定。
 

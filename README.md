@@ -4,7 +4,9 @@ English | [简体中文](README.zh-CN.md)
 
 A macOS menu bar app for giving folders custom icons with a native recessed look. Select folders, choose a badge, and apply—all in one panel.
 
-Dimple is built with Tauri v2, Rust, React, TypeScript, Vite, and Tailwind.
+<p align="center">
+  <img src="docs/images/dimple-en.png" width="490" alt="Dimple previewing the code brackets badge for two folders">
+</p>
 
 ## Features
 
@@ -14,6 +16,10 @@ Dimple is built with Tauri v2, Rust, React, TypeScript, Vite, and Tailwind.
 - Open the panel from the menu bar, the global shortcut (**⌥F** by default), a Finder service, or by dragging folders in.
 - Clear the custom icon after confirmation to return to the system default; overwriting and clearing are irreversible.
 - Work offline with no account, telemetry, or uploads.
+
+<p align="center">
+  <img src="docs/images/finder.png" width="640" alt="A default folder in Finder alongside colored folders with a palette, music note, code brackets, and JP text">
+</p>
 
 ## Installation
 
@@ -81,6 +87,8 @@ Dimple works entirely offline: no account, telemetry, or uploads. Its only netwo
 Report bugs and feature requests at [GitHub Issues](https://github.com/draph/dimple-mac/issues). Include the app version, macOS version, and architecture when reporting a problem.
 
 ## Build from source
+
+Dimple is built with Tauri v2, Rust, React, TypeScript, Vite, and Tailwind.
 
 Use Node.js 24, npm 12, the Rust toolchain pinned in `rust-toolchain.toml`, and Xcode or Command Line Tools with the macOS SDK. Dependencies are pinned by the npm and Cargo lockfiles.
 
