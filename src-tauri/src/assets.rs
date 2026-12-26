@@ -93,6 +93,10 @@ pub fn load_bytes(format: BadgeFormat, bytes: &[u8]) -> Result<Mask, AppError> {
     }
 }
 fn png_mask(bytes: &[u8]) -> Result<Mask, AppError> {
+    let (rgba, w, h) = decode_png(bytes)?;
+    normalize_rgba(rgba, w, h)
+}
+fn decode_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), AppError> {
     let mut decoder = png::Decoder::new_with_limits(
         Cursor::new(bytes),
         png::Limits {
@@ -140,8 +144,96 @@ fn png_mask(bytes: &[u8]) -> Result<Mask, AppError> {
         _ => return Err(error("unsupported")),
     };
     reader.finish().map_err(|_| error("damaged"))?;
+    Ok((rgba, w, h))
+}
+
+pub fn remove_solid_background(mask: &Mask) -> Result<Mask, AppError> {
+    use std::collections::VecDeque;
+    const TOLERANCE: u8 = 24;
+    let bytes = STANDARD.decode(&mask.png).map_err(|_| error("damaged"))?;
+    let (mut rgba, w, h) = decode_png(&bytes)?;
+    let pixels = rgba.as_chunks_mut::<4>().0;
+    let width = w as usize;
+    let len = pixels.len();
+    let edge: Vec<_> = (0..len)
+        .filter(|&i| i < width || i >= len - width || i % width == 0 || i % width == width - 1)
+        .collect();
+    let mut samples: Vec<_> = edge
+        .iter()
+        .map(|&i| pixels[i])
+        .filter(|p| p[3] == 255)
+        .collect();
+    if samples.len() * 5 < edge.len() * 3 {
+        return Err(error("backgroundComplex"));
+    }
+    // A solid majority keeps each channel median inside the background cluster.
+    let mid = samples.len() / 2;
+    let color: [u8; 3] =
+        std::array::from_fn(|c| samples.select_nth_unstable_by_key(mid, |p| p[c]).1[c]);
+    let distance = |p: &[u8; 4]| (0..3).map(|c| p[c].abs_diff(color[c])).max().unwrap();
+    let mut queue = VecDeque::new();
+    let mut seen = vec![false; len];
+    for &i in &edge {
+        if pixels[i][3] == 255 && distance(&pixels[i]) <= TOLERANCE {
+            queue.push_back(i);
+            seen[i] = true;
+        }
+    }
+    if queue.len() * 5 < edge.len() * 3 {
+        return Err(error("backgroundComplex"));
+    }
+    let neighbors = |i: usize| {
+        [
+            (!i.is_multiple_of(width)).then(|| i - 1),
+            (i % width != width - 1).then_some(i + 1),
+            i.checked_sub(width),
+            (i + width < len).then_some(i + width),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let mut feather = Vec::new();
+    while let Some(i) = queue.pop_front() {
+        pixels[i][3] = 0;
+        for j in neighbors(i) {
+            if seen[j] || pixels[j][3] == 0 {
+                continue;
+            }
+            seen[j] = true;
+            let d = distance(&pixels[j]);
+            if d <= TOLERANCE {
+                queue.push_back(j);
+            } else if pixels[j][3] == 255 {
+                // Only unmix a transition if a nearby solid foreground explains all channels.
+                let foreground = neighbors(j)
+                    .map(|k| pixels[k])
+                    .filter(|p| p[3] == 255)
+                    .max_by_key(&distance);
+                if let Some(mut fg) =
+                    foreground.filter(|p| distance(p).saturating_sub(d) > TOLERANCE)
+                {
+                    let coverage = f32::from(d) / f32::from(distance(&fg));
+                    if (0..3).all(|c| {
+                        let bg = f32::from(color[c]);
+                        let mixed = bg + coverage * (f32::from(fg[c]) - bg);
+                        (mixed - f32::from(pixels[j][c])).abs() <= 8.0
+                    }) {
+                        fg[3] = (coverage * 255.0).round() as u8;
+                        feather.push((j, fg));
+                    }
+                }
+            }
+        }
+    }
+    for (i, pixel) in feather {
+        pixels[i] = pixel;
+    }
+    if pixels.iter().all(|p| p[3] == 0) {
+        return Err(error("backgroundEmpty"));
+    }
     normalize_rgba(rgba, w, h)
 }
+
 pub(crate) fn normalize_rgba(rgba: Vec<u8>, w: u32, h: u32) -> Result<Mask, AppError> {
     dimensions(w, h)?;
     if rgba.len() != (w * h * 4) as usize {
@@ -851,6 +943,52 @@ mod tests {
         assert!(load_bytes(Tiff, &png).is_err());
         tiff[18..22].copy_from_slice(&4097u32.to_le_bytes());
         assert!(load_bytes(Tiff, &tiff).is_err());
+    }
+
+    #[test]
+    fn removes_only_connected_outer_colors_and_feathers_once() {
+        let white = [255u8; 4];
+        let black = [0, 0, 0, 255];
+        for (bg, fg) in [(white, black), (black, white), ([0, 80, 255, 255], white)] {
+            let mut data = [bg; 25];
+            for i in [6, 7, 8, 11, 13, 16, 17, 18] {
+                data[i] = fg;
+            }
+            let original = normalize_rgba(data.concat(), 5, 5).unwrap();
+            let result = remove_solid_background(&original).unwrap();
+            assert_eq!(result.bounds, [1, 1, 3, 3]);
+            assert!(!result.opaque);
+            let mut expected = [fg; 9];
+            expected[4] = bg;
+            assert_eq!(decoded(&result), expected.concat());
+        }
+        let mut data = [white; 25];
+        let gray = [215, 215, 215, 255];
+        data[11..14].fill(gray);
+        let remove = |data: [[u8; 4]; 25]| {
+            decoded(
+                &remove_solid_background(&normalize_rgba(data.concat(), 5, 5).unwrap()).unwrap(),
+            )
+        };
+        assert_eq!(remove(data), [gray; 3].concat());
+        data[11..14].fill([127, 127, 127, 255]);
+        data[12] = black;
+        let half = [0, 0, 0, 128];
+        assert_eq!(remove(data), [half, black, half].concat());
+    }
+
+    #[test]
+    fn rejects_empty_or_complex_backgrounds() {
+        let remove = |data| remove_solid_background(&normalize_rgba(data, 5, 5).unwrap());
+        assert_eq!(reason(remove(vec![255; 100])), "backgroundEmpty");
+        assert_eq!(
+            reason(remove((0..25).flat_map(|i| [i * 10, 0, 0, 255]).collect())),
+            "backgroundComplex"
+        );
+        let mut data = [[0u8; 4]; 25];
+        data[0] = [255; 4];
+        data[24] = [255; 4];
+        assert_eq!(reason(remove(data.concat())), "backgroundComplex");
     }
 
     #[test]

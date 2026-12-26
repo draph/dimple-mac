@@ -39,7 +39,7 @@ export function errorMessage(locale: Locale, error: unknown): string {
     if (error.code === "language_error" && typeof reason === "string" && ["invalid", "damaged", "save", "apply"].includes(reason)) return translate(locale, `language.error.${reason}`);
     if (error.code === "text_error" && typeof reason === "string" && ["budget", "line", "empty", "length", "control", "missing", "render", "timeout"].includes(reason)) return translate(locale, `text.error.${reason}`);
     if (error.code === "entry_error" && reason === "budget") return translate(locale, "error.budget");
-    if (error.code === "asset_error" && typeof reason === "string" && ["unavailable", "type", "size", "dimensions", "damaged", "unsupported", "empty", "reference", "complexity", "timeout", "clipboardEmpty"].includes(reason)) return translate(locale, `asset.error.${reason}`);
+    if (error.code === "asset_error" && typeof reason === "string" && ["unavailable", "type", "size", "dimensions", "damaged", "unsupported", "empty", "reference", "complexity", "timeout", "clipboardEmpty", "backgroundComplex", "backgroundEmpty"].includes(reason)) return translate(locale, `asset.error.${reason}`);
     const entryReasons = ["busy", "limit", "invalid", "finderInactive", "finderFailed", "finderDenied", "finderTimeout", "shortcutFailed", "checkFailed", "changed", "badgeUnavailable", "multipleBadges", "mixed", "empty"];
     if (error.code === "entry_error" && typeof reason === "string" && entryReasons.includes(reason)) return translate(locale, `entry.${reason}`);
     if (error.code === "operation_error" && typeof reason === "string") {

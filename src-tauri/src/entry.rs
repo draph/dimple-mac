@@ -30,6 +30,8 @@ pub struct Snapshot {
     native_importing: bool,
     #[serde(skip)]
     mask: Option<std::sync::Arc<crate::assets::Mask>>,
+    #[serde(skip)]
+    original_mask: Option<std::sync::Arc<crate::assets::Mask>>,
     revision: u64,
     edit_revision: u64,
     #[serde(skip)]
@@ -65,6 +67,7 @@ struct Badge {
     width: u32,
     height: u32,
     opaque: bool,
+    remove_solid_background: bool,
     effects: Vec<operation::Effect>,
     text: Option<String>,
 }
@@ -76,6 +79,7 @@ impl Default for Badge {
             width: 0,
             height: 0,
             opaque: false,
+            remove_solid_background: false,
             // Effects stay listed so parameter updates remain valid before a badge is chosen.
             effects: vec![operation::Effect::Engraved],
             text: None,
@@ -218,6 +222,7 @@ fn reset_released_defaults(s: &mut Snapshot, hidden: bool) -> bool {
     s.badge = Badge::default();
     s.params = operation::Params::default();
     s.mask = None;
+    s.original_mask = None;
     s.badge_error = None;
     s.text = None;
     s.text_count = None;
@@ -501,25 +506,9 @@ fn accept(s: &mut Snapshot, source: &str, items: Vec<InputItem>) {
                 s.badge_error = Some(error);
             } else if let Some(mask) = item.mask {
                 cancel_text(s);
-                let effects = if mask.opaque {
-                    vec![operation::Effect::Original]
-                } else {
-                    vec![operation::Effect::Engraved, operation::Effect::Original]
-                };
-                s.params.effect = if effects.contains(&s.params.effect) {
-                    s.params.effect
-                } else {
-                    effects[0]
-                };
-                s.badge = Badge {
-                    id: targets::next_id("badge"),
-                    width: mask.width,
-                    height: mask.height,
-                    opaque: mask.opaque,
-                    effects,
-                    text: None,
-                };
-                s.mask = Some(std::sync::Arc::new(mask));
+                let mask = std::sync::Arc::new(mask);
+                s.original_mask = Some(mask.clone());
+                set_image(s, mask, false);
                 s.badge_error = None;
                 s.text = None;
                 s.text_count = None;
@@ -821,6 +810,66 @@ pub fn get_badge_mask<R: tauri::Runtime>(
         })
         .ok_or_else(|| AppError::reason("invalid_input", "asset"))
 }
+fn set_image(s: &mut Snapshot, mask: std::sync::Arc<crate::assets::Mask>, removed: bool) {
+    use operation::Effect;
+    let effects = if mask.opaque {
+        vec![Effect::Original]
+    } else {
+        vec![Effect::Engraved, Effect::Original]
+    };
+    if removed || !effects.contains(&s.params.effect) {
+        s.params.effect = effects[0];
+    }
+    s.badge = Badge {
+        id: targets::next_id("badge"),
+        width: mask.width,
+        height: mask.height,
+        opaque: mask.opaque,
+        remove_solid_background: removed,
+        effects,
+        text: None,
+    };
+    s.mask = Some(mask);
+}
+
+#[tauri::command(async)]
+pub fn set_remove_solid_background<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    enabled: bool,
+    expected_edit_revision: u64,
+    operation_id: Option<String>,
+) -> Result<(), AppError> {
+    let inbox = app.state::<Inbox>();
+    let original = {
+        let s = inbox.0.lock().unwrap();
+        validate_edit(&s, expected_edit_revision, operation_id.as_deref())?;
+        if s.badge_error.is_some() {
+            return Err(AppError::reason("invalid_input", "asset"));
+        }
+        let original = s
+            .original_mask
+            .clone()
+            .ok_or_else(|| AppError::reason("invalid_input", "asset"))?;
+        if s.badge.remove_solid_background == enabled {
+            return Ok(());
+        }
+        original
+    };
+    let mask = if enabled {
+        std::sync::Arc::new(crate::assets::remove_solid_background(&original)?)
+    } else {
+        original
+    };
+    let mut s = inbox.0.lock().unwrap();
+    if s.badge_error.is_some() {
+        return Err(AppError::reason("invalid_input", "asset"));
+    }
+    accept_edit(&mut s, expected_edit_revision, operation_id.as_deref())?;
+    set_image(&mut s, mask, enabled);
+    commit_update(&app, s);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn select_badge<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -843,10 +892,12 @@ pub fn select_badge<R: tauri::Runtime>(
             width: mask.width,
             height: mask.height,
             opaque: false,
+            remove_solid_background: false,
             effects: vec![operation::Effect::Engraved],
             text: None,
         };
         s.mask = Some(std::sync::Arc::new(mask));
+        s.original_mask = None;
     }
     s.badge_error = None;
     s.text = s.badge.text.clone();
@@ -865,6 +916,7 @@ pub fn clear_badge<R: tauri::Runtime>(
     accept_badge_edit(&mut s, expected_edit_revision, operation_id.as_deref())?;
     s.badge = Badge::default();
     s.mask = None;
+    s.original_mask = None;
     s.badge_error = None;
     s.text = None;
     s.text_count = None;
@@ -945,10 +997,12 @@ fn finish_text(s: &mut Snapshot, request: u64, result: Result<targets::Checked, 
                 width: mask.width,
                 height: mask.height,
                 opaque: false,
+                remove_solid_background: false,
                 effects: vec![operation::Effect::Engraved],
                 text: s.text.clone(),
             };
             s.mask = Some(std::sync::Arc::new(mask));
+            s.original_mask = None;
             s.badge_error = None;
         }
         Err(error) => {
@@ -3452,6 +3506,53 @@ mod tests {
         assert!(s.badge_error.is_some());
     }
     #[test]
+    fn background_toggle_restores_original_and_rejects_stale_edits() {
+        use crate::operation::Effect;
+        let mut s = super::Snapshot::default();
+        let mut pixels = [[255u8; 4]; 9];
+        pixels[4] = [0, 0, 0, 255];
+        let mask = crate::assets::normalize_rgba(pixels.concat(), 3, 3).unwrap();
+        let png = mask.png.clone();
+        super::accept(
+            &mut s,
+            "drop",
+            vec![super::InputItem {
+                kind: "badge",
+                mask: Some(mask),
+                ..Default::default()
+            }],
+        );
+        let revision = s.edit_revision;
+        let id = s.badge.id.clone();
+        let app = tauri::test::mock_builder()
+            .manage(super::Inbox(std::sync::Mutex::new(s)))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let toggle = |enabled, rev| {
+            super::set_remove_solid_background(app.handle().clone(), enabled, rev, None)
+        };
+        toggle(true, revision).unwrap();
+        let s = super::get_entry(app.handle().clone());
+        assert_ne!(s.badge.id, id);
+        assert!(s.badge.remove_solid_background && !s.badge.opaque);
+        assert_eq!(s.badge.effects, [Effect::Engraved, Effect::Original]);
+        assert_eq!(s.params.effect, Effect::Engraved);
+        assert!(toggle(false, revision).is_err());
+        toggle(false, revision + 1).unwrap();
+        let s = super::get_entry(app.handle().clone());
+        assert!(!s.badge.remove_solid_background && s.badge.opaque);
+        assert_eq!(s.params.effect, Effect::Original);
+        assert_eq!(s.mask.unwrap().png, png);
+        super::select_badge(app.handle().clone(), revision + 2, None, "code".into()).unwrap();
+        assert!(toggle(true, revision + 3).is_err());
+        assert!(
+            super::get_entry(app.handle().clone())
+                .original_mask
+                .is_none()
+        );
+    }
+
+    #[test]
     fn incompatible_effects_are_rejected_without_changing_the_edit_revision() {
         use crate::operation::Effect;
         use tauri::Manager;
@@ -3797,6 +3898,7 @@ mod tests {
             width: 80,
             height: 48,
             opaque: true,
+            remove_solid_background: false,
             effects: vec![Effect::Original],
             text: None,
         };

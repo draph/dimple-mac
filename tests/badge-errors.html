@@ -13,7 +13,17 @@ const png = btoa(String.fromCharCode(...new Uint8Array(await (await fetch('/test
 const entry = {params:{...defaultParams},badge:{id:'text-old',width:80,height:48,opaque:false,effects:['engraved'],text:'old'},badgeError:{code:'text_error',params:{reason:'empty'}},importing:false,text:'',textCount:0,textPending:false,revision:1,editRevision:1,source:'text',items:[{id:'folder',path:'/tmp/isolated-test',actualPath:'/tmp/isolated-test',linked:false,kind:'directory',error:null}],issues:[],error:null,choosing:false,reading:false,checking:false,preparing:false};
 const session = {version:'test',locale:'en',entry,operation:{canStop:false,canRetry:false,canContinue:false,revision:1,prepared:null,progress:null}};
 const pastes = [];
+const toggles = [];
 mockIPC(async (cmd, args) => {
+  if (cmd === 'set_remove_solid_background') {
+    toggles.push(args);
+    if (toggles.length === 3) throw {code:'asset_error',params:{reason:'backgroundComplex'}};
+    entry.badge = {...entry.badge, id:'image-' + toggles.length, removeSolidBackground:args.enabled,
+      opaque:!args.enabled, effects:args.enabled ? ['engraved','original'] : ['original']};
+    entry.params.effect = args.enabled ? 'engraved' : 'original';
+    entry.editRevision++;
+    entry.revision++;
+  }
   if (cmd === 'paste_badge') pastes.push(args);
   if (cmd === 'get_session') return structuredClone(session);
   if (cmd === 'get_language') return {locale:'en',preference:'system',saved:false,revision:0};
@@ -30,7 +40,7 @@ const settle = async condition => {
     await act(async () => { await new Promise(requestAnimationFrame); });
     if (condition()) return;
   }
-  throw Error('UI did not settle');
+  throw Error('UI did not settle at ' + condition + ' after ' + count);
 };
 const panel = id => document.querySelector(`#badge-panel-${id}`);
 const tab = id => document.querySelector(`#badge-tab-${id}`);
@@ -94,6 +104,26 @@ try {
   await settle(() => panel('image').querySelector('[aria-keyshortcuts]').disabled);
   await act(async () => paste(document.body));
   check(pastes.length === 2, 'Importing must block paste');
+  const checkbox = () => panel('image').querySelector('input[type=checkbox]');
+  const engraved = () => panel('image').querySelector('input[value=engraved]');
+  check(!checkbox(), 'Text badges cannot remove backgrounds');
+  entry.importing = false;
+  entry.badgeError = null;
+  entry.badge = {id:'badge-test-image',width:80,height:48,opaque:true,effects:['original'],text:null,removeSolidBackground:false};
+  entry.params.effect = 'original';
+  entry.revision++;
+  await act(async () => emit('entry-changed'));
+  await settle(() => checkbox() && engraved().disabled);
+  const revision = entry.editRevision;
+  await act(async () => checkbox().click());
+  await settle(() => checkbox().checked && engraved().checked && !engraved().disabled);
+  check(toggles[0].expectedEditRevision === revision && toggles[0].operationId === null, 'Toggle must carry the edit context');
+  await act(async () => checkbox().click());
+  await settle(() => !checkbox().checked && engraved().disabled && !engraved().checked);
+  check(toggles.length === 2 && !toggles[1].enabled, 'Unchecking must restore the opaque image');
+  await act(async () => checkbox().click());
+  await settle(() => document.querySelector('[role=alert]')?.textContent.includes('No removable solid background'));
+  check(!checkbox().checked && engraved().disabled && !checkbox().disabled, 'Failed removal must keep the original image usable');
   document.querySelector('#result').textContent = `PASS: ${count} badge error scope assertions`;
 } catch (error) {
   document.querySelector('#result').textContent = `FAIL: ${error.message}`;

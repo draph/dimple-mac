@@ -198,6 +198,7 @@ pub fn run() {
             entry::get_entry,
             entry::begin_edit,
             entry::set_render_params,
+            entry::set_remove_solid_background,
             panel_visible,
             panel::panel_ready,
             entry::choose_targets,

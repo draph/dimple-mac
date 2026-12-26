@@ -13,7 +13,7 @@ mod localization {
 }
 
 #[path = "../src/assets.rs"]
-mod assets;
+pub mod assets;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests");
