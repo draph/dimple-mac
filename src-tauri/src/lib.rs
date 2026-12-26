@@ -6,6 +6,7 @@ mod icon;
 mod instance;
 mod language;
 pub mod localization;
+mod login_item;
 mod macos;
 mod native_menu;
 mod operation;
@@ -182,6 +183,9 @@ pub fn run() {
             get_session,
             language::get_language,
             language::set_language,
+            login_item::get_launch_at_login,
+            login_item::set_launch_at_login,
+            login_item::open_login_items_settings,
             settings::get_shortcut_settings,
             settings::save_shortcut_settings,
             settings::set_shortcut_capture,

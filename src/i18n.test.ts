@@ -100,3 +100,14 @@ test("language failures have bounded bilingual messages", () => {
     assert.equal(errorMessage(locale, { code: "language_error", params: { reason: "/private/path" } }), translate(locale, "error.generic"));
   }
 });
+
+test("login item errors only show localized change and open failures", () => {
+  for (const locale of ["en", "zh-Hans"] as const) {
+    for (const reason of ["open", "change"]) {
+      const message = errorMessage(locale, { code: "login_item_error", params: { reason } });
+      assert.equal(message, translate(locale, `login.error.${reason}`));
+      assert.notEqual(message, translate(locale, "error.generic"));
+    }
+    assert.equal(errorMessage(locale, { code: "login_item_error", params: { reason: "/private/path" } }), translate(locale, "error.generic"));
+  }
+});

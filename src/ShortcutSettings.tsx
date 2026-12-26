@@ -5,6 +5,7 @@ import { errorMessage, translate, type Locale } from "./i18n";
 import { captureShortcut, displayShortcut, type ShortcutStatus, type ShortcutSettings as Value } from "./shortcut";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { LanguageSettings } from "./LanguageSettings";
+import { LaunchAtLoginSettings } from "./LaunchAtLoginSettings";
 import { AboutSettings } from "./AboutSettings";
 import type { AppearanceController } from "./appearance";
 import type { LanguagePreference, LanguageStatus } from "./language";
@@ -117,6 +118,7 @@ export function ShortcutSettings({ locale, version, blocked, onOpenChange, onClo
     <div className="settings-scroll">
     <AppearanceSettings locale={locale} appearance={appearance} />
     <LanguageSettings locale={locale} status={language} disabled={blocked || capturing} onSelect={onSelectLanguage} />
+    <LaunchAtLoginSettings locale={locale} disabled={saving || capturing} />
     <section className="settings-card" aria-labelledby="shortcut-title">
     <div className="settings-card-heading">
       <span className="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="3" /><path d="M6 8h1m4 0h1m4 0h1M6 12h1m4 0h1m4 0h1M8 16h8" /></svg></span>

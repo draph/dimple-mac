@@ -15,11 +15,18 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const appearance = createAppearance(() => localStorage, matchMedia('(prefers-color-scheme: dark)'), document.documentElement);
 const status = { settings: { enabled: true, shortcut: 'alt+KeyF' }, active: ['alt+KeyF'], uncertain: [], saved: false, error: null, open: false, capturing: false };
 let setBlocked, setLocale, setVersion, visible = false, restored = 0, delay = false, release;
+let login = 'unavailable', loginOpened = false, rejectChange = false;
 let takeUpdate = false;
 let opened = 'unset';
 let fetchFails = false;
 let releases = [{ tag_name: 'v2.3.4', draft: false, prerelease: false }];
 mockIPC(async (cmd, args) => {
+  if (cmd === 'get_launch_at_login') return login;
+  if (cmd === 'set_launch_at_login') {
+    if (rejectChange) throw { code: 'login_item_error', params: { reason: 'change' } };
+    return login = args.enabled ? 'requiresApproval' : 'disabled';
+  }
+  if (cmd === 'open_login_items_settings') loginOpened = true;
   if (cmd === 'get_shortcut_settings') {
     const value = structuredClone(status);
     if (delay) { delay = false; await new Promise(done => release = done); }
@@ -61,6 +68,27 @@ try {
   await act(async () => root.render(React.createElement(Harness)));
   await open();
   check(visible, 'Idle settings must open');
+  const toggle = document.querySelector('[aria-describedby="login-status"]');
+  const focus = () => act(async () => { window.dispatchEvent(new Event('focus')); });
+  check(toggle.disabled && !toggle.checked, 'Unbundled launches must disable the switch');
+  login = 'disabled';
+  await focus();
+  check(!toggle.disabled && !toggle.checked, 'Focus must refresh login status');
+  await act(async () => toggle.click());
+  check(toggle.disabled && !toggle.checked && login === 'requiresApproval', 'Pending consent must not appear enabled');
+  await act(async () => document.querySelector('.login-actions button').click());
+  check(loginOpened, 'Approval must link to system settings');
+  await act(async () => document.querySelector('.login-actions .quiet').click());
+  check(!toggle.disabled && login === 'disabled', 'Pending registration can be removed');
+  login = 'enabled';
+  await focus();
+  check(toggle.checked && !document.querySelector('.login-actions'), 'System approval must update the switch');
+  rejectChange = true;
+  await act(async () => toggle.click());
+  check(toggle.checked && toggle.closest('section').querySelector('[role="alert"]'), 'A failed write must not report success');
+  rejectChange = false;
+  await act(async () => toggle.click());
+  check(!toggle.checked && login === 'disabled', 'Turning off must unregister');
   for (const [locale, title, version, checkText] of [
     ['en', 'About', 'Version 9.8.7', 'Check for updates'],
     ['zh-Hans', '关于', '版本 9.8.7', '检查更新'],

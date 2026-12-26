@@ -172,6 +172,8 @@ dialog p { margin-bottom: 8px; }
 .settings-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--muted); }
 .settings-icon svg { width: 18px; height: 18px; }
 .settings-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.settings-toggle:last-child { padding-bottom: 0; border-bottom: none; }
+.login-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .settings-label { display: block; font-weight: 600; margin-bottom: 4px; }
 .settings-toggle .muted { display: block; }
 .shortcut-description { padding-top: 14px; }

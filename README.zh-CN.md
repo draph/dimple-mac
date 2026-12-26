@@ -54,6 +54,8 @@ brew install --cask dimple
 
 **清除文件夹图标**让文件夹回到系统图标，不会找回之前的自定义图标。导入限制和被拒绝的 SVG 特性会在面板内提示，**调整**控制缩放、位置和文件夹颜色。
 
+在已安装的 `Dimple.app` 中打开**设置 → 通用 → 登录时启动**，即可在登录 Mac 时自动启动 Dimple。如需批准，点击**打开登录项设置**，在**系统设置 → 通用 → 登录项**中允许 Dimple 启动。开发模式下此开关不可用。
+
 **设置**包含外观（跟随系统／深色／浅色）、语言（跟随系统／简体中文／English，启动时解析）、全局快捷键、当前版本，以及仅在点击时执行的**检查更新**。
 
 ## 限制与隐私
@@ -107,7 +109,7 @@ npm run build:universal
 
 ## 卸载
 
-如需系统默认图标，请先在应用中使用**清除文件夹图标**。从菜单栏退出 Dimple。通过 Homebrew 安装的用户可运行 `brew uninstall --cask dimple`。手动安装的用户可将 `Dimple.app` 移至废纸篓。删除应用不会影响已应用的图标，也不会恢复被覆盖的自定义图标。可选删除 `~/Library/Application Support/com.draph.dimple/shortcut.json` 和 `language.json`。
+如需系统默认图标，请先在应用中使用**清除文件夹图标**。关闭**登录时启动**，如仍待批准则点击**移除登录项**。从菜单栏退出 Dimple。通过 Homebrew 安装的用户可运行 `brew uninstall --cask dimple`。手动安装的用户可将 `Dimple.app` 移至废纸篓。删除应用不会影响已应用的图标，也不会恢复被覆盖的自定义图标。可选删除 `~/Library/Application Support/com.draph.dimple/shortcut.json` 和 `language.json`。
 
 ## 许可与上游
 

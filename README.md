@@ -54,6 +54,8 @@ Input above 100 folders, mixed folders and badges, or an entirely invalid select
 
 **Clear Folder Icon** returns folders to the system icon and does not recover previous custom icons. Import limits and rejected SVG features are reported in the panel, and **Adjustments** controls scale, position, and folder color.
 
+Enable **Settings → General → Launch at login** in the installed `Dimple.app` to start Dimple when you log in. If approval is required, select **Open Login Items Settings** and enable Dimple under **System Settings → General → Login Items**. The switch is unavailable in development mode.
+
 **Settings** holds appearance (System/Dark/Light), language (Follow System, 简体中文, English; resolved at startup), the global shortcut, the installed version, and **Check for updates**, which only runs when clicked.
 
 ## Limitations and privacy
@@ -107,7 +109,7 @@ For a stable release, tag a commit containing the Homebrew workflow as `vX.Y.Z` 
 
 ## Uninstall
 
-Remove folder icons in the app first if you want the system defaults back. Quit Dimple from the menu bar. For a Homebrew installation, run `brew uninstall --cask dimple`. For a manual installation, move `Dimple.app` to the Trash. Removing the app does not affect icons already applied or restore overwritten custom icons. Optionally delete `~/Library/Application Support/com.draph.dimple/shortcut.json` and `language.json`.
+Remove folder icons in the app first if you want the system defaults back. Turn off **Launch at login** or select **Remove Login Item** if approval is pending. Quit Dimple from the menu bar. For a Homebrew installation, run `brew uninstall --cask dimple`. For a manual installation, move `Dimple.app` to the Trash. Removing the app does not affect icons already applied or restore overwritten custom icons. Optionally delete `~/Library/Application Support/com.draph.dimple/shortcut.json` and `language.json`.
 
 ## License and upstream
 

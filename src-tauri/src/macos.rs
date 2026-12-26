@@ -10,7 +10,7 @@ pub fn open_project_github() -> Result<(), crate::localization::AppError> {
     open_url("https://github.com/draph/dimple-mac")
 }
 
-fn open_url(value: &str) -> Result<(), crate::localization::AppError> {
+pub(crate) fn open_url(value: &str) -> Result<(), crate::localization::AppError> {
     let url = NSURL::URLWithString(&NSString::from_str(value))
         .ok_or_else(|| crate::localization::AppError::reason("about_error", "open"))?;
     if NSWorkspace::sharedWorkspace().openURL(&url) {

@@ -31,6 +31,11 @@ pub struct Status {
 }
 #[derive(Default)]
 pub struct Settings(Mutex<Status>);
+impl Settings {
+    pub fn is_open(&self) -> bool {
+        self.0.lock().unwrap().open
+    }
+}
 #[derive(Default)]
 pub struct UpdateCheck(AtomicBool);
 fn error(reason: &str) -> AppError {
