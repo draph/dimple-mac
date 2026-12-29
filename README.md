@@ -30,12 +30,12 @@ Dimple is a Universal DMG for Apple Silicon and Intel Macs and requires macOS 13
 If you installed Dimple manually, quit it and move `Dimple.app` from **Applications** to the Trash before installing with Homebrew.
 
 ```sh
-brew install --cask draph/dimple/dimple
+brew install --cask draph/tap/dimple
 ```
 
 If prompted, confirm that you trust the Dimple Cask. Existing installations from `draph/dimple-mac` can keep using that tap.
 
-Run `brew upgrade --cask draph/dimple/dimple` to install a newer release.
+Run `brew upgrade --cask draph/tap/dimple` to install a newer release.
 
 ### Manual installation
 
@@ -121,7 +121,7 @@ Outputs are `macos/Dimple.app` and `dmg/Dimple_<version>_universal.dmg` under `s
 
 For a stable release, tag a commit containing the Homebrew workflow as `vX.Y.Z` and upload `Dimple_X.Y.Z_universal.dmg` before publishing. When publishing an older version, clear **Set as the latest release**. If the Cask update was missed, run **Update Homebrew Cask** from the default branch in GitHub Actions.
 
-Publishing a stable release updates both the original tap and the [standalone tap](https://github.com/draph/homebrew-dimple). The latter uses the `DIMPLE_TAP_DEPLOY_KEY` Actions secret, a write-enabled deploy key scoped to that tap.
+Publishing a stable release updates both the original tap and the [standalone tap](https://github.com/draph/homebrew-tap). The latter uses the `DIMPLE_TAP_DEPLOY_KEY` Actions secret, a write-enabled deploy key scoped to that tap.
 
 ## Uninstall
 
