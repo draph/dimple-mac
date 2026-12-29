@@ -76,8 +76,13 @@ export function AboutSettings({
     }
     if (handled.current) return;
     handled.current = true;
-    section.current?.scrollIntoView({ block: "center" });
-    requestAnimationFrame(() => section.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      const about = section.current;
+      // scrollIntoView can also scroll the entire WKWebView past the settings footer.
+      const scroller = about?.closest(".settings-scroll");
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      about?.focus({ preventScroll: true });
+    });
     void check();
     onCheckRequestHandled();
   }, [checkRequest, check, onCheckRequestHandled]);

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Settings gate regression</title>
-<body><output id="result">Running…</output><div id="root"></div>
+<body><output id="result" style="position:fixed">Running…</output>
+<div id="root" style="width:480px;height:560px"><main class="panel"></main></div>
 <script type="module">
 // Run with npm run dev, then open /tests/settings-gate.html.
 import React, { act, useState } from 'react';
@@ -50,7 +51,7 @@ function Harness() {
   return React.createElement(ShortcutSettings, { locale, version, blocked, onOpenChange: open => { visible = open; }, onClosed: () => { restored++; },
     appearance, language: { locale, preference: 'system', revision: 0 }, onSelectLanguage: async () => {} });
 }
-const root = createRoot(document.querySelector('#root'));
+const root = createRoot(document.querySelector('.panel'));
 let assertions = 0;
 const check = (condition, message) => { if (!condition) throw new Error(message); assertions++; };
 const open = async (late = false) => {
@@ -64,10 +65,21 @@ const about = () => document.querySelector('.about');
 const checkButton = () => about()?.querySelector('.check-updates');
 const updateStatus = () => about()?.querySelector('.about-status');
 const downloadButton = () => about()?.querySelector('.about-download');
+const checkAboutPosition = async () => {
+  await new Promise(requestAnimationFrame);
+  const scroller = document.querySelector('.settings-scroll');
+  check(scroller.scrollTop > 0 && Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) <= 1,
+    'The menu must scroll the settings content to the bottom');
+  check(document.activeElement === about(), 'The menu must focus About');
+  check(document.querySelector('.settings-header').getBoundingClientRect().top >= 0 &&
+    Math.abs(document.querySelector('.settings-footer').getBoundingClientRect().bottom - document.querySelector('#root').clientHeight) <= 1,
+    'The settings header and footer must stay in place');
+};
 try {
   await act(async () => root.render(React.createElement(Harness)));
   await open();
   check(visible, 'Idle settings must open');
+  check(document.querySelector('.settings-scroll').scrollTop === 0, 'Settings must open at the top');
   const toggle = document.querySelector('[aria-describedby="login-status"]');
   const focus = () => act(async () => { window.dispatchEvent(new Event('focus')); });
   check(toggle.disabled && !toggle.checked, 'Unbundled launches must disable the switch');
@@ -128,6 +140,7 @@ try {
   takeUpdate = true;
   await act(async () => { await emit('update-check'); });
   await settle();
+  await checkAboutPosition();
   check(updateStatus()?.textContent.includes('pre-release'), 'Prereleases must be labeled');
 
   releases = [];
@@ -174,6 +187,11 @@ try {
   await act(async () => document.querySelector('button').click());
   check(!visible && !status.open, 'Back must close settings');
   check(restored === 1, 'Back must restore focus');
+  takeUpdate = true;
+  await open();
+  await settle();
+  await checkAboutPosition();
+  await act(async () => document.querySelector('.settings-back').click());
   await act(async () => setBlocked(true));
   await open(true);
   await act(async () => setBlocked(false));
