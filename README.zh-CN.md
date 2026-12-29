@@ -30,12 +30,12 @@ Dimple 以面向 Apple Silicon 和 Intel Mac 的 Universal DMG 分发，需要 m
 如果之前手动安装过 Dimple，请先退出应用，再将**应用程序**中的 `Dimple.app` 移至废纸篓，然后通过 Homebrew 安装。
 
 ```sh
-brew tap draph/dimple-mac https://github.com/draph/dimple-mac
-brew trust draph/dimple-mac
-brew install --cask dimple
+brew install --cask draph/dimple/dimple
 ```
 
-运行 `brew upgrade --cask dimple` 安装更新版本。
+如出现信任提示，请确认信任 Dimple Cask。已通过 `draph/dimple-mac` 安装的用户可以继续使用原来的 Tap。
+
+运行 `brew upgrade --cask draph/dimple/dimple` 安装更新版本。
 
 ### 手动安装
 
@@ -120,6 +120,8 @@ npm run build:universal
 产物为 `src-tauri/target/universal-apple-darwin/release/bundle/` 下的 `macos/Dimple.app` 和 `dmg/Dimple_<version>_universal.dmg`。构建采用 ad-hoc 签名，不是 Developer ID 签名或公证：`codesign -dv` 显示 `Signature=adhoc`，`lipo -archs` 显示 `x86_64 arm64`。请从 Finder 或 `open path/to/Dimple.app` 启动，而不是直接运行 `Contents/MacOS` 内的可执行文件。应用标识为 `com.draph.dimple`。
 
 发布正式版本时，为包含 Homebrew 工作流的提交打 `vX.Y.Z` 标签，并在发布前上传 `Dimple_X.Y.Z_universal.dmg`。补发旧版本时，取消勾选 **Set as the latest release**。若错过 Cask 更新，可在 GitHub Actions 中从默认分支运行 **Update Homebrew Cask**。
+
+发布正式版后，工作流会同时更新原有 Tap 和[独立 Tap](https://github.com/draph/homebrew-dimple)。独立 Tap 使用 Actions 密钥 `DIMPLE_TAP_DEPLOY_KEY`，该部署密钥仅对独立 Tap 有写入权限。
 
 ## 卸载
 
