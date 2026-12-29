@@ -1,6 +1,6 @@
 cask "dimple" do
-  version "1.0.3"
-  sha256 "ed1ecac1f6694caecf19ea930708be9e6f9eb0a28b4db8fd07ffa59ced88a7a6"
+  version "1.1.0"
+  sha256 "f6b2479d17bc447fc495872fe0a805f9a681afef328d85f478954386a6dc7d67"
 
   url "https://github.com/draph/dimple-mac/releases/download/v#{version}/Dimple_#{version}_universal.dmg"
   name "Dimple"
